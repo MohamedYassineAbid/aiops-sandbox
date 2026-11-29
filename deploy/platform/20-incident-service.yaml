@@ -1,0 +1,72 @@
+# Secret incident-service (GITHUB_WEBHOOK_SECRET, NEO4J_PASSWORD) is created by scripts/create-secrets.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: incident-data
+  namespace: aiops-platform
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incident-service
+  namespace: aiops-platform
+  labels: { app: incident-service }
+spec:
+  replicas: 1            # SQLite: single writer. See docs/limitations.md
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: incident-service }
+  template:
+    metadata:
+      labels: { app: incident-service }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+      containers:
+        - name: incident-service
+          image: aiops-incident-service:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8081 }
+          env:
+            - { name: NEO4J_URI, value: "bolt://neo4j.aiops-platform.svc.cluster.local:7687" }
+            - { name: NEO4J_USER, value: neo4j }
+            - name: NEO4J_PASSWORD
+              valueFrom: { secretKeyRef: { name: incident-service, key: NEO4J_PASSWORD } }
+            - name: GITHUB_WEBHOOK_SECRET
+              valueFrom: { secretKeyRef: { name: incident-service, key: GITHUB_WEBHOOK_SECRET } }
+            - { name: ALLOW_SIMULATED, value: "true" }
+            - { name: DEPLOY_LOOKBACK_HOURS, value: "2" }
+            - { name: EXPECTED_HOSTS, value: '["linux-inventory-01","win-integration-01"]' }
+            # Map your GitHub repository to the service it deploys:
+            - { name: REPO_SERVICE_MAP, value: '{"CHANGE-ME/hybrid-aiops-lab":"checkout"}' }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: incident-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incident-service
+  namespace: aiops-platform
+  labels: { app: incident-service }
+spec:
+  selector: { app: incident-service }
+  ports:
+    - { name: http, port: 8081, targetPort: http }

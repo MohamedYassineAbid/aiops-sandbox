@@ -1,0 +1,14 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: aiops-lab
+nodes:
+  - role: control-plane
+    # Pin the node image that matches your kind release (see kind release notes).
+    image: kindest/node:v1.32.0
+    extraPortMappings:
+      # Loki gateway NodePort, published ONLY on the private lab interface.
+      # Change listenAddress if your workstation's lab IP is not 192.168.56.1.
+      - containerPort: 31000
+        hostPort: 3100
+        listenAddress: "192.168.56.1"
+        protocol: TCP

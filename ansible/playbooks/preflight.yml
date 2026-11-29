@@ -1,0 +1,25 @@
+- name: Preflight - Linux
+  hosts: linux_hosts
+  gather_facts: true
+  tasks:
+    - name: Supported OS family
+      ansible.builtin.assert:
+        that: ansible_facts.os_family == "Debian"
+        fail_msg: "Roles are written for Debian/Ubuntu (apt, ufw)."
+    - name: Loki reachable from the host
+      ansible.builtin.uri:
+        url: "{{ loki_push_url | regex_replace('/loki/api/v1/push$', '/ready') }}"
+      changed_when: false
+      check_mode: false
+
+- name: Preflight - Windows
+  hosts: windows_hosts
+  gather_facts: false
+  tasks:
+    - name: WinRM works
+      ansible.windows.win_ping:
+    - name: Loki reachable from the host
+      ansible.windows.win_uri:
+        url: "{{ loki_push_url | regex_replace('/loki/api/v1/push$', '/ready') }}"
+      changed_when: false
+      check_mode: false

@@ -1,0 +1,19 @@
+# Intended policy. kind's default CNI (kindnet) does NOT enforce NetworkPolicy;
+# install Calico/Cilium if you want it enforced, otherwise this documents intent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: incident-service-ingress
+  namespace: aiops-platform
+spec:
+  podSelector:
+    matchLabels: { app: incident-service }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+        - podSelector:
+            matchLabels: { app: assistant }
+      ports:
+        - { port: 8081 }

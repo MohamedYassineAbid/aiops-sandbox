@@ -1,0 +1,52 @@
+// Managed by Ansible (roles/alloy_linux). Source: alloy/linux.alloy
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "linux-journal" }
+  forward_to    = [loki.process.host.receiver]
+}
+
+local.file_match "postgres" {
+  path_targets = [{
+    "__path__" = "/var/log/postgresql/postgresql-*-main.log",
+    "job"      = "postgres",
+    "service"  = "inventory-db",
+  }]
+}
+
+loki.source.file "postgres" {
+  targets    = local.file_match.postgres.targets
+  forward_to = [loki.process.host.receiver]
+}
+
+loki.process "host" {
+  stage.static_labels {
+    values = {
+      host        = "{{ inventory_hostname }}",
+      os          = "linux",
+      site        = "{{ site_label }}",
+      environment = "{{ environment_label }}",
+    }
+  }
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  endpoint {
+    url = "{{ loki_push_url }}"
+  }
+}

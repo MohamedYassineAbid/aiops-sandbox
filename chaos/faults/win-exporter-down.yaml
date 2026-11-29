@@ -1,0 +1,12 @@
+description: windows_exporter stopped; Windows metrics disappear while the host is fine
+tags: [windows, telemetry]
+steps:
+  - target: win-integration-01
+    inject: Stop-Service -Name windows_exporter -Force
+    revert: Start-Service -Name windows_exporter
+expect:
+  alerts: [HostTelemetryMissing]
+  within: 5m
+  root_cause: [windows_exporter, exporter, telemetry, metrics]
+safety:
+  auto_revert_after: 15m

@@ -1,0 +1,55 @@
+# The DB_DSN secret is NOT in Git. Create it with:
+#   ./scripts/create-secrets.sh
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: aiops-demo
+  labels: { app: inventory, team: commerce }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: inventory }
+  template:
+    metadata:
+      labels: { app: inventory, team: commerce }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: inventory
+          image: aiops-inventory:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8000 }
+          env:
+            - { name: ENVIRONMENT, value: lab }
+            - name: DB_DSN
+              valueFrom:
+                secretKeyRef: { name: inventory-db, key: DB_DSN }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory
+  namespace: aiops-demo
+  labels: { app: inventory }
+spec:
+  selector: { app: inventory }
+  ports:
+    - { name: http, port: 80, targetPort: http }

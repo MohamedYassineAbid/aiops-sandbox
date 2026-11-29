@@ -1,0 +1,63 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: aiops-app-rules
+  namespace: monitoring
+spec:
+  # Labels drive the assistant's evidence plan (assistant/diag/plans.py): `namespace` + `service`
+  # select the service plan; an optional `evidence_metric` / `evidence_log` annotation adds the
+  # alert's own signal. Keep `namespace` in every `by (...)` so it reaches the alert.
+  groups:
+    - name: checkout.recording
+      interval: 30s
+      rules:
+        - record: service:http_requests:rate5m
+          expr: sum by (namespace, service) (rate(http_requests_total{namespace="aiops-demo"}[5m]))
+        - record: service:http_errors:ratio5m
+          expr: |
+            sum by (namespace, service) (rate(http_requests_total{namespace="aiops-demo",status_class="5xx"}[5m]))
+            /
+            clamp_min(sum by (namespace, service) (rate(http_requests_total{namespace="aiops-demo"}[5m])), 1e-9)
+        - record: service:http_latency:p95_5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (namespace, service, le) (rate(http_request_duration_seconds_bucket{namespace="aiops-demo"}[5m])))
+
+    - name: checkout.alerts
+      rules:
+        - alert: CheckoutHighErrorRate
+          expr: service:http_errors:ratio5m{service="checkout"} > 0.05
+          for: 2m
+          labels:
+            severity: page
+            service: checkout
+            team: commerce
+            business_flow: order-placement
+          annotations:
+            summary: "Checkout 5xx ratio {{ $value | humanizePercentage }} (> 5%)"
+            description: "Customers cannot place orders reliably."
+            runbook_url: "docs/runbook.md#checkouthigherrorrate"
+
+        - alert: CheckoutHighLatency
+          expr: service:http_latency:p95_5m{service="checkout"} > 1
+          for: 5m
+          labels: { severity: ticket, service: checkout, team: commerce, business_flow: order-placement }
+          annotations:
+            summary: "Checkout p95 latency {{ $value | humanizeDuration }}"
+            runbook_url: "docs/runbook.md#checkouthighlatency"
+
+        - alert: CheckoutNoTraffic
+          expr: absent(service:http_requests:rate5m{service="checkout"}) or service:http_requests:rate5m{service="checkout"} == 0
+          for: 5m
+          labels: { severity: ticket, service: checkout, team: commerce }
+          annotations:
+            summary: "No checkout traffic or metrics. The error-rate alert cannot be trusted."
+
+        - alert: InventoryDbUnavailable
+          expr: min by (namespace, service) (inventory_db_up{namespace="aiops-demo"}) == 0
+          for: 1m
+          labels: { severity: page, service: inventory, team: commerce, business_flow: order-placement }
+          annotations:
+            summary: "Inventory cannot reach inventory-db"
+            evidence_metric: 'min by (pod) (inventory_db_up{namespace="aiops-demo"})'
+            runbook_url: "docs/runbook.md#inventorydbunavailable"

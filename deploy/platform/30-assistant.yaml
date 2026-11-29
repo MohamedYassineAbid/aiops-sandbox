@@ -1,0 +1,51 @@
+# Secret assistant-llm (ANTHROPIC_API_KEY or your provider's key) is created by scripts/create-secrets.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+  namespace: aiops-platform
+  labels: { app: assistant }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: assistant }
+  template:
+    metadata:
+      labels: { app: assistant }
+    spec:
+      automountServiceAccountToken: false   # read-only HTTP APIs only, no Kubernetes API access
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: assistant
+          image: aiops-assistant:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8082 }
+          env:
+            - { name: DIAG_MODEL, value: "anthropic:claude-sonnet-5-5" }
+            - { name: PROM_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090" }
+            - { name: LOKI_URL, value: "http://loki-gateway.monitoring.svc" }
+            - { name: INCIDENT_URL, value: "http://incident-service.aiops-platform.svc:8081" }
+            - { name: GRAFANA_URL, value: "http://localhost:3000" }
+          envFrom:
+            - secretRef: { name: assistant-llm, optional: true }   # missing key → degraded reports
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: assistant
+  namespace: aiops-platform
+  labels: { app: assistant }
+spec:
+  selector: { app: assistant }
+  ports:
+    - { name: http, port: 8082, targetPort: http }

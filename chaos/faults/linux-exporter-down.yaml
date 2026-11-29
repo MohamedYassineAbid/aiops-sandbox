@@ -1,0 +1,12 @@
+description: node_exporter stopped; host metrics disappear while the host is fine
+tags: [linux, telemetry]
+steps:
+  - target: linux-inventory-01
+    inject: systemctl stop node_exporter
+    revert: systemctl start node_exporter
+expect:
+  alerts: [HostTelemetryMissing]
+  within: 5m
+  root_cause: [node_exporter, exporter, telemetry, metrics]
+safety:
+  auto_revert_after: 15m

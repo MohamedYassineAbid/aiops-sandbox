@@ -1,0 +1,100 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# Local lab VMs on VirtualBox for the Hybrid AIOps lab.
+#   linux-inventory-01  192.168.56.20  Ubuntu 24.04, PostgreSQL (inventory-db), labadmin + SSH key, ufw
+#   win-integration-01  192.168.56.30  Windows Server 2022, labadmin, svc-ordersync, WinRM HTTPS, Alloy
+#
+# Exporters, Alloy config and OrderSync are NOT installed here: that is Ansible's job
+# (ansible/playbooks/configure-exporters.yml), which is what proves reproducibility.
+#
+# Settings come from environment variables or vagrant/lab.env (copy lab.env.example).
+
+ENV_FILE = File.join(__dir__, "lab.env")
+FILE_CFG = {}
+if File.exist?(ENV_FILE)
+  File.readlines(ENV_FILE).each do |line|
+    line = line.strip
+    next if line.empty? || line.start_with?("#") || !line.include?("=")
+    key, value = line.split("=", 2)
+    FILE_CFG[key.strip] = value.strip.sub(/\A["']/, "").sub(/["']\z/, "")
+  end
+end
+
+def setting(key, default = nil)
+  value = ENV[key] || FILE_CFG[key]
+  value.nil? || value.empty? ? default : value
+end
+
+MONITORING_IP = setting("LAB_MONITORING_IP", "192.168.56.1")   # workstation side of vboxnet (host-only)
+LINUX_IP      = setting("LAB_LINUX_IP", "192.168.56.20")
+WINDOWS_IP    = setting("LAB_WINDOWS_IP", "192.168.56.30")
+SSH_PUBKEY    = File.expand_path(setting("LAB_SSH_PUBKEY", "~/.ssh/id_ed25519.pub"))
+
+provisioning = ARGV.include?("up") || ARGV.include?("provision") || ARGV.include?("reload")
+if provisioning
+  %w[LAB_DB_PASSWORD LAB_WIN_ADMIN_PASSWORD LAB_ORDERSYNC_PASSWORD].each do |k|
+    warn "[aiops-lab] WARNING: #{k} is not set (vagrant/lab.env). Provisioning that VM will fail." if setting(k).nil?
+  end
+  warn "[aiops-lab] WARNING: SSH public key #{SSH_PUBKEY} not found; labadmin will have no key." unless File.exist?(SSH_PUBKEY)
+end
+
+Vagrant.configure("2") do |config|
+  config.vm.box_check_update = false
+
+  # ---------------------------------------------------------------- Linux
+  config.vm.define "linux-inventory-01", primary: true do |l|
+    l.vm.box = setting("LAB_LINUX_BOX", "bento/ubuntu-24.04")
+    l.vm.hostname = "linux-inventory-01"
+    l.vm.network "private_network", ip: LINUX_IP
+    l.vm.synced_folder ".", "/vagrant", disabled: true
+
+    l.vm.provider "virtualbox" do |vb|
+      vb.name = "aiops-linux-inventory-01"
+      vb.memory = Integer(setting("LAB_LINUX_MEMORY", "2048"))
+      vb.cpus = Integer(setting("LAB_LINUX_CPUS", "2"))
+      vb.linked_clone = true
+    end
+
+    if File.exist?(SSH_PUBKEY)
+      l.vm.provision "file", source: SSH_PUBKEY, destination: "/tmp/lab_admin.pub"
+    end
+    l.vm.provision "shell", path: "provision/linux.sh", env: {
+      "LAB_DB_PASSWORD"   => setting("LAB_DB_PASSWORD", ""),
+      "LAB_MONITORING_IP" => MONITORING_IP,
+      "LAB_LINUX_IP"      => LINUX_IP,
+    }
+  end
+
+  # -------------------------------------------------------------- Windows
+  config.vm.define "win-integration-01", autostart: setting("LAB_WINDOWS_AUTOSTART", "true") == "true" do |w|
+    w.vm.box = setting("LAB_WINDOWS_BOX", "gusztavvargadr/windows-server-2022-standard")
+    w.vm.guest = :windows
+    w.vm.communicator = "winrm"
+    # NetBIOS names are limited to 15 characters. The *identity label* stays
+    # "win-integration-01" (Prometheus/Loki/Neo4j/Ansible); only the OS hostname is short.
+    w.vm.hostname = "WIN-INTEG-01"
+    w.vm.boot_timeout = 900
+    w.winrm.timeout = 1800
+    w.winrm.retry_limit = 30
+    w.vm.network "private_network", ip: WINDOWS_IP
+    w.vm.synced_folder ".", "/vagrant", disabled: true
+
+    w.vm.provider "virtualbox" do |vb|
+      vb.name = "aiops-win-integration-01"
+      vb.memory = Integer(setting("LAB_WINDOWS_MEMORY", "4096"))
+      vb.cpus = Integer(setting("LAB_WINDOWS_CPUS", "2"))
+      vb.gui = setting("LAB_WINDOWS_GUI", "false") == "true"
+      vb.linked_clone = true
+    end
+
+    w.vm.provision "shell", path: "provision/windows.ps1", privileged: true, env: {
+      "LAB_WIN_ADMIN_PASSWORD" => setting("LAB_WIN_ADMIN_PASSWORD", ""),
+      "LAB_ORDERSYNC_PASSWORD" => setting("LAB_ORDERSYNC_PASSWORD", ""),
+      "LAB_MONITORING_IP"      => MONITORING_IP,
+      "LAB_WINDOWS_IP"         => WINDOWS_IP,
+      "LAB_INSTALL_ALLOY"      => setting("LAB_INSTALL_ALLOY", "true"),
+      "LAB_ALLOY_VERSION"      => setting("LAB_ALLOY_VERSION", "1.22.0"),
+    }
+  end
+end

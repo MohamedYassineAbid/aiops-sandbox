@@ -1,0 +1,22 @@
+{
+  "_about": "Facts that cannot be observed: ownership, criticality, business flows, and how to spot host-run services. Everything else (which services and hosts exist, who calls whom, what runs where) is discovered from Prometheus by graph/discover.py. A service listed here but not observed, or observed but not listed, is reported as drift.",
+  "cluster": {"id": "kind-aiops-lab", "provider": "kind", "site": "onprem", "environment": "lab"},
+  "services": {
+    "checkout": {"team": "commerce", "criticality": "high",
+                 "flows": {"order-placement": "entrypoint"}},
+    "inventory": {"team": "commerce", "criticality": "high"},
+    "inventory-db": {"team": "data", "criticality": "high", "tech": "postgresql", "protocol": "postgres",
+                     "runs_on_metric": "node_systemd_unit_state{name=~\"postgresql@.*\", state=\"active\"}"},
+    "order-sync": {"team": "integrations", "criticality": "medium", "schedule": "*/5 * * * *",
+                   "runs_on_metric": "order_sync_last_run_timestamp_seconds",
+                   "flows": {"order-placement": "back-office sync"}}
+  },
+  "hosts": {
+    "linux-inventory-01": {"owner": "platform"},
+    "win-integration-01": {"owner": "platform"}
+  },
+  "flows": {
+    "order-placement": {"name": "Order placement", "criticality": "high", "owner": "commerce",
+                        "customer_facing": true}
+  }
+}

@@ -1,0 +1,12 @@
+description: Alloy stopped on the Linux host; logs from it stop arriving
+tags: [linux, telemetry]
+steps:
+  - target: linux-inventory-01
+    inject: systemctl stop alloy
+    revert: systemctl start alloy
+expect:
+  alerts: [LogAgentDown]
+  within: 7m
+  root_cause: [alloy, log agent, logs]
+safety:
+  auto_revert_after: 15m

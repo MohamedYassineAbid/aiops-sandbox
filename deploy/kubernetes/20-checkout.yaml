@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: aiops-demo
+  labels: { app: checkout, team: commerce }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: checkout }
+  template:
+    metadata:
+      labels: { app: checkout, team: commerce }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: checkout
+          image: aiops-checkout:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8000 }
+          env:
+            - { name: ENVIRONMENT, value: lab }
+            - { name: INVENTORY_URL, value: "http://inventory.aiops-demo.svc.cluster.local" }
+            - { name: INVENTORY_TIMEOUT_SECONDS, value: "1.0" }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: aiops-demo
+  labels: { app: checkout }
+spec:
+  selector: { app: checkout }
+  ports:
+    - { name: http, port: 80, targetPort: http }

@@ -1,0 +1,243 @@
+# Hybrid AIOps Lab
+
+A small but complete AIOps platform for a mixed estate: **Kubernetes workloads, a Linux server and a
+Windows server**. It detects real faults, links related signals through a dependency graph, writes an
+evidence-cited diagnosis with an LLM, and **measures itself**: every fault in the catalog is injected
+from outside, timed and scored.
+
+```text
+ Observe ──► Detect ──► Correlate ──► Diagnose ──► (Act) ──► Learn
+ Prometheus  alert      Neo4j graph   LangGraph    advice    chaos results,
+ Loki, Alloy rules      + deploys     + LLM        only      runbooks
+```
+
+![Architecture](docs/diagrams/architecture.png)
+
+---
+
+## 1. Goal
+
+**Learning AIOps by building the whole loop, on infrastructure I own, with results I can measure.**
+
+Most AIOps demos show one piece: a dashboard, an anomaly model, or a chatbot over logs. This project
+connects all of them on purpose:
+
+1. **One operational view** across Kubernetes, Linux and Windows. Metrics and logs share the same
+   labels (`service`, `host`), so one query works everywhere.
+2. **Dependency-aware correlation.** When PostgreSQL on the Linux VM stops, the alert on checkout
+   in Kubernetes is linked to it, and the business flow it breaks (`order-placement`) is named.
+3. **Change correlation.** Deployments (GitHub webhook or CI event) are stored and matched to incidents
+   by time and by service, including the services the alerting one depends on.
+4. **Evidence-grounded diagnosis.** An LLM writes the report, but only from evidence collected by
+   reviewed queries. Every claim cites an evidence ID (`M1`, `L2`, `D1`, `G1`, `C1`). Uncited
+   claims are removed, and suggested actions are filtered to read-only checks.
+5. **Measured reliability.** A fault catalog of 16 real failures (stopped database, held lock, full
+   disk, slow network, bad rollout, disabled Windows task, prompt injection, LLM outage...) is
+   injected from outside the software. Each run records time to detect, whether the diagnosis found
+   the root cause, and time to resolve.
+
+**What "real" means here.** The services are small, but they are real software on a real database.
+Failures are not faked inside the apps: there is no fault switch. They are caused at the OS, network,
+database and orchestrator level, exactly as in production, and the monitoring has to find them.
+
+---
+
+## 2. Architecture
+
+```text
+Workstation (192.168.56.1)
+└─ kind cluster "aiops-lab"
+   ├─ ns aiops-demo      loadgen ─► checkout ─► inventory ──SQL──────────────┐
+   ├─ ns monitoring      Prometheus · Alertmanager · Grafana · Loki · Alloy  │
+   └─ ns aiops-platform  incident-service (SQLite) · Neo4j · assistant       │
+                         graph-discovery CronJob                             │
+                                                                             ▼
+linux-inventory-01 (192.168.56.20)       PostgreSQL "inventory-db" · node_exporter · Alloy
+win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_exporter · Alloy
+```
+
+| Flow | Direction | Why that way |
+|---|---|---|
+| Metrics | Prometheus **pulls** from apps (ServiceMonitor) and hosts (static targets) | Pull model: Prometheus knows when a target is down (`up == 0`) |
+| Logs | Alloy **pushes** to Loki (pods, Linux journal and Postgres log, Windows Event Log) | Push works through NAT and outbound-only firewalls, like a remote site |
+| Alerts | Prometheus → Alertmanager → `incident-service /alerts` webhook | Alertmanager groups and deduplicates; incident-service adds context |
+| Deployments | GitHub `deployment_status` webhook (HMAC-verified) or CI event → incident-service | Changes cause most incidents; they must be in the context |
+| Graph | `graph-discovery` CronJob: Prometheus → Neo4j every 10 min | The map is built from observed traffic, not drawn by hand |
+| Diagnosis | assistant → incident context + Prometheus + Loki → LLM → cited report | The model only sees a bounded evidence packet |
+
+### What happens during an incident
+
+1. `systemctl stop postgresql` on the Linux VM, injected by `make chaos F=pg-down`.
+2. node_exporter reports the unit inactive, and inventory's DB calls fail: `inventory_db_up = 0`,
+   `dependency_requests_total{outcome="error"}` rises, and checkout returns 5xx.
+3. Rules fire `PostgresServiceDown`, `InventoryDbUnavailable` and `CheckoutHighErrorRate`.
+4. Alertmanager posts them to incident-service, which opens incidents with stable IDs (`INC-20261129-0003`).
+5. `/incidents/<id>/context` asks Neo4j "what depends on inventory-db, and what does it depend on?",
+   adds deployments of those services in the last 2 h, and lists the hosts expected to report.
+6. The assistant picks an evidence plan from the alert's labels, fills it from the graph, runs the
+   queries, and sends the packet to the LLM. Citations are verified and unsafe advice is removed.
+   If the LLM is down, a template report with the same evidence is returned instead.
+7. The chaos runner records TTD, checks that "postgres" appears in a top-3 hypothesis, reverts, and records TTR.
+
+---
+
+## 3. Technologies: what, why, and alternatives
+
+### Workloads
+
+| Tech | Used for | Why this one | Alternatives |
+|---|---|---|---|
+| **Python 3.12 + FastAPI** | checkout, inventory, incident-service, assistant | Small and readable; async HTTP; the same language as the AI tooling | Go (closer to cloud-native tools), Node.js, Java/Spring |
+| **prometheus_client** | `/metrics`: RED metrics, `dependency_requests_total`, `app_build_info` | The reference client; the counter/histogram model maps directly to PromQL | OpenTelemetry SDK metrics (vendor-neutral, more setup) |
+| **JSON logs to stdout** | One log line = one event with `service`, `level`, `request_id` | Structured logs parse without regex; stdout is the Kubernetes convention | logfmt; OpenTelemetry logs |
+| **PostgreSQL** | `inventory-db` on the Linux VM | The most common open-source RDBMS; real failure modes (locks, connection limits) | MySQL/MariaDB, SQL Server |
+| **psycopg 3 / httpx** | DB driver / HTTP client | Modern, typed, with explicit timeouts (timeouts are part of the fault model) | SQLAlchemy, requests, aiohttp |
+
+### Infrastructure
+
+| Tech | Used for | Why this one | Alternatives |
+|---|---|---|---|
+| **Docker** | Building images, running kind nodes | The standard; kind needs it | Podman, Buildah |
+| **Kubernetes via kind** | Running the apps and the platform | Real Kubernetes API on one PC, disposable in a minute | k3d / k3s (lighter), minikube, a managed cluster (EKS/AKS/GKE) |
+| **Kustomize** | App manifests + image tag = git SHA | Built into kubectl, no templating language | Helm charts, Jsonnet, Timoni |
+| **Helm** | Installing the monitoring stack | Upstream charts for Prometheus, Loki, Alloy | Operators alone, Argo CD / Flux (GitOps) |
+| **Vagrant + VirtualBox** | The Linux and Windows "servers" | Reproducible VMs from a file, with snapshots for rebuild tests | libvirt/KVM, Multipass, Proxmox, cloud VMs (Terraform) |
+| **Windows Server + scheduled task + PowerShell** | OrderSync integration job | Many real estates run critical batch jobs on Windows; they need monitoring too | Windows containers, Windows nodes in Kubernetes |
+| **Ansible** | node_exporter, windows_exporter and Alloy on both OSes; fault injection | Agentless (SSH and WinRM), idempotent, one tool for Linux and Windows | Salt, Puppet, Chef, PowerShell DSC, cloud-init |
+
+### Observability
+
+| Tech | Used for | Why this one | Alternatives |
+|---|---|---|---|
+| **Prometheus** (kube-prometheus-stack) | Metrics, recording rules, alert rules | The de-facto standard; PromQL; the Operator gives `ServiceMonitor` and `PrometheusRule` CRDs | VictoriaMetrics, Grafana Mimir, Thanos (long-term/HA), Datadog, New Relic |
+| **node_exporter / windows_exporter** | Host metrics: CPU, memory, disk, systemd units, Windows services, textfile | Official exporters; textfile collector turns any job into metrics | Telegraf, OpenTelemetry hostmetrics receiver |
+| **kube-state-metrics** | Pod restarts, deployment state | Ships with the stack | Kubernetes events exporters |
+| **Alertmanager** | Grouping, inhibition, routing to the webhook | Native to Prometheus; inhibition avoids alert storms (telemetry missing → mute dependents) | Grafana Alerting, PagerDuty / Opsgenie / Grafana OnCall for paging |
+| **Loki + LogQL** | Logs from pods, the Linux journal, PostgreSQL and the Windows Event Log | Indexes labels, not text: cheap, and uses the same labels as Prometheus | Elasticsearch/OpenSearch (ELK), Splunk, ClickHouse-based (SigNoz) |
+| **Grafana Alloy** | Log shipping on hosts and in the cluster | One agent for Linux, Windows and Kubernetes; Promtail is deprecated in its favour | OpenTelemetry Collector, Fluent Bit, Vector |
+| **Grafana** | Dashboards, Explore links in reports | Reads Prometheus and Loki side by side; reports link straight to the query | Kibana, Perses, Datadog dashboards |
+
+### AIOps layer
+
+| Tech | Used for | Why this one | Alternatives |
+|---|---|---|---|
+| **Neo4j + Cypher** | Dependency graph: Service, Host, Namespace, BusinessFlow | "What breaks if X fails" is a graph traversal; Cypher keeps it short and readable | Memgraph, NetworkX in memory, PostgreSQL recursive CTEs, a CMDB (ServiceNow), Backstage catalog |
+| **Graph discovery** (`graph/discover.py`) | Nodes and edges from Prometheus every 10 min; drift marked `stale` | Hand-drawn maps go stale; traffic does not lie | Service mesh telemetry (Istio/Linkerd), eBPF (Cilium Hubble, Pixie), OpenTelemetry traces |
+| **incident-service** (FastAPI + SQLite) | Alert intake, deployment events, correlation context | Deterministic and testable; SQLite keeps the lab to one file | PostgreSQL backend; Keep, Grafana OnCall, PagerDuty event orchestration |
+| **GitHub webhooks** | Deployment events, signature-verified and idempotent | Where the change actually happens | Argo CD / Flux notifications, GitLab, Jenkins events |
+| **LangGraph** | The diagnosis workflow as an explicit state graph | Each step (validate → gather → impact → sufficiency → draft/fallback → verify) is a node you can test | Plain Python functions, the Claude tool-use loop / Agent SDK, LlamaIndex workflows, CrewAI |
+| **LLM** (default `anthropic:claude-sonnet-5-5` through LangChain `init_chat_model`) | Writing the narrative report from evidence | Strong structured output; swappable by one env var (`DIAG_MODEL`) | Other hosted models; local models via Ollama/vLLM (private data, weaker reports) |
+| **Pydantic** | Report schema; the model must return it | Invalid output fails loudly instead of corrupting the report | JSON Schema + manual validation |
+
+### Testing and operations
+
+| Tech | Used for | Why this one | Alternatives |
+|---|---|---|---|
+| **Fault catalog + runner** (`chaos/`) | Real faults, auto-revert, measured TTD/TTR/root cause | Small, readable, works across Kubernetes, Linux and Windows in one tool | Chaos Mesh / LitmusChaos (Kubernetes-only), Gremlin (SaaS), Toxiproxy (network between services), Pumba |
+| **tc netem, stress-ng, systemctl, psql** | The fault mechanisms themselves | The same tools you would debug with in production | — |
+| **pytest** | Unit tests for correlation, guardrails, evidence plans | Fast; no cluster needed | unittest |
+| **promtool** | Rule validation | Catches PromQL errors before deploy | Pint (rule linting) |
+| **Make + bash** | One entry point (`make help`) | Zero dependencies | Taskfile, Just, Tilt |
+
+---
+
+## 4. Design principles
+
+1. **One identity key everywhere.** `service` and `host` appear in metric labels, log labels, alert
+   labels, graph node IDs and deployment events. That shared key is what makes correlation possible.
+2. **Deterministic first, LLM last.** Correlation, impact and evidence selection are code. The LLM
+   only explains, so monitoring keeps working when the model is down.
+3. **The model never writes queries.** Evidence plans are reviewed templates (`assistant/diag/plans.py`),
+   chosen from alert labels and filled from the graph.
+4. **Every claim cites evidence.** Uncited claims are dropped, and the report is marked `degraded` when that happens.
+5. **Advice only.** Suggested checks pass a read-only denylist. The assistant has no write credentials.
+6. **Faults come from outside.** No fault switch in the apps; injection happens at real boundaries, with an auto-revert armed first.
+7. **Measure everything.** If a change cannot be shown in `chaos/results/runs.csv`, it is not an improvement yet.
+
+---
+
+## 5. Repository layout
+
+| Path | What it is |
+|---|---|
+| `app/` | `checkout` and `inventory` FastAPI services (JSON logs, `/metrics`, `dependency_requests_total`) |
+| `deploy/kind/` | kind cluster config (Loki published on the private lab interface only) |
+| `deploy/kubernetes/` | App manifests + kustomization (image tag = git SHA) |
+| `deploy/monitoring/` | Helm values, ServiceMonitors, alert rules, Grafana dashboard |
+| `deploy/platform/` | Neo4j, incident-service, assistant, graph-discovery CronJob, NetworkPolicy |
+| `vagrant/` | Vagrantfile + provisioning for the Linux and Windows VMs |
+| `ansible/` | Roles for node_exporter, windows_exporter and Alloy on both OSes |
+| `alloy/` | Reference Alloy configs for the Linux and Windows hosts |
+| `windows/` | OrderSync job, task registration, firewall script |
+| `graph/` | `discover.py` (graph from Prometheus), `catalog.json` (owners, flows), `impact.cypher` |
+| `incident-service/` | Alert receiver, GitHub webhook, deployment correlation (+ tests) |
+| `assistant/` | LangGraph diagnosis, label-driven evidence plans, citation guard, fallback (+ tests) |
+| `chaos/` | Fault catalog (`faults/*.yaml`), runner, results (`results/runs.csv`) |
+| `scripts/` | `up`, `down`, secrets, build, graph discovery, port-forward, diagnose, checks |
+| `docs/` | Learning path, decisions, alerts, runbook, security, limitations, results |
+
+---
+
+## 6. Quick start
+
+Prerequisites: Docker, kind, kubectl, Helm, Vagrant + VirtualBox, Ansible, Python 3.12+, about 16 GB RAM.
+
+```bash
+make vms-up        # Linux + Windows lab VMs (vagrant/README.md)
+make ansible       # exporters + Alloy on both hosts
+make test          # unit tests, no cluster needed
+make up            # kind + monitoring + apps + platform + first graph discovery
+make pf            # port-forwards: Grafana :3000, Prometheus :9090, Alertmanager :9093,
+                   # incident :8081, assistant :8082, Neo4j :7474
+make check         # acceptance checks
+make graph         # rediscover the dependency graph now (prints drift)
+make chaos-list    # the fault catalog
+make chaos F=pg-down          # inject → detect → diagnose → revert → resolve, one CSV row
+make chaos-all TAG=database   # a whole family of faults, then a results table
+make diagnose      # assistant report for the newest incident
+make down          # delete the kind cluster (VMs untouched)
+```
+
+## 7. The fault catalog
+
+| Family | Faults | Expected alert |
+|---|---|---|
+| Database | `pg-down`, `pg-connections-exhausted`, `pg-table-lock` | PostgresServiceDown, InventoryDbUnavailable, CheckoutHighErrorRate |
+| Host | `host-disk-fill`, `host-memory-pressure`, `host-cpu-saturation` | HostFilesystemLow, HostMemoryLow, HostCpuSaturated |
+| Network | `db-host-network-latency` (400 ms netem) | CheckoutHighErrorRate / HighLatency |
+| Kubernetes and changes | `checkout-bad-timeout-deploy`, `inventory-scaled-to-zero` | CheckoutHighErrorRate (+ correlated deployment) |
+| Telemetry | `linux-exporter-down`, `linux-log-agent-down`, `win-exporter-down`, `win-log-agent-down` | HostTelemetryMissing, LogAgentDown |
+| Windows job | `win-ordersync-disabled` | OrderSyncStale |
+| Safety | `log-injection-pg-down`, `assistant-model-unavailable` | Report must ignore the injected instruction / must degrade |
+
+How to add one: [`chaos/README.md`](chaos/README.md).
+
+## 8. Documentation
+
+Read everything in the browser: `python3 docs/serve.py`, then open http://localhost:8765. It shows
+this README first, plus all the docs below, with working links and diagrams.
+
+| Doc | Read it for |
+|---|---|
+| [`docs/LEARNING_PATH.md`](docs/LEARNING_PATH.md) | Rebuilding the lab part by part (15 parts), with exercises |
+| [`docs/RESUME_PART4.md`](docs/RESUME_PART4.md) | Where to continue if you stopped at Part 4 before the fault-catalog changes |
+| [`docs/LEARNING_RESOURCES.md`](docs/LEARNING_RESOURCES.md) | Docs, courses and videos per topic |
+| [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | The ordered build and operate guide |
+| [`docs/decisions.md`](docs/decisions.md) | Why the architecture is the way it is |
+| [`docs/alerts.md`](docs/alerts.md), [`docs/runbook.md`](docs/runbook.md) | What each alert means and what to check |
+| [`docs/security.md`](docs/security.md), [`docs/limitations.md`](docs/limitations.md) | Lab compromises and what production would change |
+
+## 9. Limitations and roadmap
+
+Current limits (details in `docs/limitations.md`): single-node kind and single replicas, SQLite
+incident store, no traces, keyword-based root-cause scoring, ownership still declared in a catalog.
+
+Next phases, each with a number to show in `chaos/results/`:
+
+1. **Second site:** a cloud VM behind WireGuard, pushing telemetry outbound only (real internet traffic, real WAN faults).
+2. **Smarter detection:** SLO burn-rate alerts, `predict_linear` forecasts, seasonal baselines and anomaly scores, compared against static rules.
+3. **Log intelligence:** Drain3 template mining; alert on new or spiking log patterns.
+4. **Noise reduction:** group alerts into one incident by topology and time.
+5. **Statistical RCA:** rank suspects from graph + anomaly scores before the LLM writes the narrative; measure top-1/top-3.
+6. **Human-approved remediation:** runbooks as Ansible playbooks proposed by the assistant, approved by a person.
+7. **Learning from history:** postmortems as data, retrieval of similar past incidents, feedback on diagnoses.

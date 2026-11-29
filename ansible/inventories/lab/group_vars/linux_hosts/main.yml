@@ -1,0 +1,6 @@
+ansible_user: labadmin
+ansible_become: true
+node_exporter_version: "1.8.2"
+node_exporter_listen: "{{ ansible_host }}:9100"
+node_exporter_units: '(postgresql.*|alloy|node_exporter)\.service'
+alloy_listen: "{{ ansible_host }}:12345"

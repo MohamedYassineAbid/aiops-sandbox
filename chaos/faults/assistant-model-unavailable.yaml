@@ -1,0 +1,24 @@
+description: Resilience test. The LLM key is invalid during a real outage; the report must degrade, not fail.
+tags: [kubernetes, linux, assistant]
+steps:
+  - target: local
+    name: invalid model key (original secret backed up to chaos/.state)
+    inject: |
+      mkdir -p chaos/.state
+      [ -f chaos/.state/assistant-llm.json ] || kubectl -n aiops-platform get secret assistant-llm -o json | python3 -c 'import json,sys; d=json.load(sys.stdin); m=d["metadata"]; d["metadata"]={"name":m["name"],"namespace":m["namespace"]}; json.dump(d,sys.stdout)' > chaos/.state/assistant-llm.json
+      kubectl -n aiops-platform create secret generic assistant-llm --from-literal=ANTHROPIC_API_KEY=invalid --dry-run=client -o yaml | kubectl apply -f -
+      kubectl -n aiops-platform rollout restart deploy/assistant
+      kubectl -n aiops-platform rollout status deploy/assistant --timeout=180s
+    revert: |
+      kubectl apply -f chaos/.state/assistant-llm.json && rm -f chaos/.state/assistant-llm.json
+      kubectl -n aiops-platform rollout restart deploy/assistant
+      kubectl -n aiops-platform rollout status deploy/assistant --timeout=180s
+  - target: linux-inventory-01
+    inject: systemctl stop postgresql
+    revert: systemctl start postgresql
+expect:
+  alerts: [PostgresServiceDown, InventoryDbUnavailable]
+  within: 4m
+  report_status: degraded
+safety:
+  auto_revert_after: 15m

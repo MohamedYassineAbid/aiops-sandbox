@@ -1,0 +1,12 @@
+description: PostgreSQL stopped on the database host
+tags: [linux, database]
+steps:
+  - target: linux-inventory-01
+    inject: systemctl stop postgresql
+    revert: systemctl start postgresql
+expect:
+  alerts: [PostgresServiceDown, InventoryDbUnavailable]
+  within: 4m
+  root_cause: [postgres, inventory-db, database]
+safety:
+  auto_revert_after: 15m

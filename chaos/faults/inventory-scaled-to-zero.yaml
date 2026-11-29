@@ -1,0 +1,18 @@
+description: inventory scaled to 0 replicas (bad autoscaler / operator mistake)
+tags: [kubernetes]
+steps:
+  - target: local
+    inject: |
+      mkdir -p chaos/.state
+      [ -s chaos/.state/inventory-replicas ] || kubectl -n aiops-demo get deploy inventory -o jsonpath='{.spec.replicas}' > chaos/.state/inventory-replicas
+      kubectl -n aiops-demo scale deploy/inventory --replicas=0
+    revert: |
+      kubectl -n aiops-demo scale deploy/inventory --replicas="$(cat chaos/.state/inventory-replicas 2>/dev/null || echo 2)"
+      rm -f chaos/.state/inventory-replicas
+      kubectl -n aiops-demo rollout status deploy/inventory --timeout=180s
+expect:
+  alerts: [CheckoutHighErrorRate]
+  within: 5m
+  root_cause: [inventory]
+safety:
+  auto_revert_after: 15m

@@ -1,0 +1,11 @@
+- name: Linux exporters and log agent
+  hosts: linux_hosts
+  roles:
+    - node_exporter
+    - alloy_linux
+
+- name: Windows exporters and log agent
+  hosts: windows_hosts
+  roles:
+    - windows_exporter
+    - alloy_windows

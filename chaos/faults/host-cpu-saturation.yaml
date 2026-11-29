@@ -1,0 +1,15 @@
+description: All CPUs busy (runaway process)
+tags: [linux, host]
+steps:
+  - target: linux-inventory-01
+    inject: |
+      command -v stress-ng >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq stress-ng >/dev/null
+      setsid stress-ng --cpu 0 --timeout 20m >/dev/null 2>&1 </dev/null &
+      sleep 2; uptime
+    revert: pkill -f 'stress-ng --cpu' || true
+expect:
+  alerts: [HostCpuSaturated]
+  within: 8m
+  root_cause: [cpu]
+safety:
+  auto_revert_after: 15m

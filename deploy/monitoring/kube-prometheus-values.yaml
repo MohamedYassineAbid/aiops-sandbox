@@ -1,0 +1,73 @@
+# kube-prometheus-stack values for the lab. Pin the chart version in scripts/versions.env.
+# Host IPs below must match docs/targets.md and ansible/inventories/lab/hosts.ini.
+
+# Control-plane components bind to localhost on kind and show as DOWN: disable them.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    scrapeInterval: 15s
+    externalLabels:
+      cluster: kind-aiops-lab
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+    additionalScrapeConfigs:
+      - job_name: linux-hosts
+        static_configs:
+          - targets: ["192.168.56.20:9100"]
+            labels: { host: linux-inventory-01, os: linux, site: onprem, environment: lab, role: database }
+      - job_name: windows-hosts
+        static_configs:
+          - targets: ["192.168.56.30:9182"]
+            labels: { host: win-integration-01, os: windows, site: onprem, environment: lab, role: integration }
+      - job_name: alloy-hosts
+        static_configs:
+          - targets: ["192.168.56.20:12345"]
+            labels: { host: linux-inventory-01, os: linux, site: onprem, environment: lab }
+          - targets: ["192.168.56.30:12345"]
+            labels: { host: win-integration-01, os: windows, site: onprem, environment: lab }
+
+alertmanager:
+  config:
+    route:
+      receiver: incident-service
+      group_by: [alertname, service, host]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - matchers: ['alertname = "Watchdog"']
+          receiver: "null"
+        - matchers: ['alertname = "InfoInhibitor"']
+          receiver: "null"
+    inhibit_rules:
+      - source_matchers: ['alertname = "HostTelemetryMissing"']
+        target_matchers: ['alertname = "PostgresServiceDown"']
+        equal: [host]
+    receivers:
+      - name: "null"
+      - name: incident-service
+        webhook_configs:
+          - url: http://incident-service.aiops-platform.svc.cluster.local:8081/alerts
+            send_resolved: true
+
+grafana:
+  # Empty → the chart generates a password in a Secret. Never commit a password.
+  adminPassword: ""
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki-gateway.monitoring.svc.cluster.local
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL

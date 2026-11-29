@@ -1,0 +1,42 @@
+// Managed by Ansible (roles/alloy_windows). Source: alloy/windows.alloy
+
+loki.source.windowsevent "application" {
+  eventlog_name          = "Application"
+  xpath_query            = "*[System[Provider[@Name='OrderSync'] or (Level=1 or Level=2 or Level=3)]]"
+  use_incoming_timestamp = true
+  labels                 = { job = "windows-eventlog", channel = "Application" }
+  forward_to             = [loki.process.win.receiver]
+}
+
+loki.source.windowsevent "system" {
+  eventlog_name          = "System"
+  xpath_query            = "*[System[(Level=1 or Level=2 or Level=3)]]"
+  use_incoming_timestamp = true
+  labels                 = { job = "windows-eventlog", channel = "System" }
+  forward_to             = [loki.process.win.receiver]
+}
+
+loki.process "win" {
+  // Look at a raw line in Grafana first; adjust field names if your Alloy version differs.
+  stage.json {
+    expressions = { level = "levelText", event_source = "source" }
+  }
+  stage.labels {
+    values = { level = "", event_source = "" }
+  }
+  stage.static_labels {
+    values = {
+      host        = "{{ inventory_hostname }}",
+      os          = "windows",
+      site        = "{{ site_label }}",
+      environment = "{{ environment_label }}",
+    }
+  }
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  endpoint {
+    url = "{{ loki_push_url }}"
+  }
+}

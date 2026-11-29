@@ -1,0 +1,15 @@
+# Secrets: never commit
+vagrant/lab.env
+# vault.yml: remove this line once the file is ansible-vault encrypted, then commit it
+ansible/inventories/lab/group_vars/all/vault.yml
+*.vault-pass
+.env
+
+# Local state
+.vagrant/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+chaos/.state/
+_reference/

@@ -1,0 +1,51 @@
+# Rebuilds the dependency graph from Prometheus every 10 minutes (graph/discover.py).
+# The script and catalog come from a ConfigMap that scripts/discover-graph.sh (and up.sh) create:
+#   kubectl -n aiops-platform create configmap graph-discovery \
+#     --from-file=graph/discover.py --from-file=graph/catalog.json
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: graph-discovery
+  namespace: aiops-platform
+  labels: { app: graph-discovery }
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels: { app: graph-discovery }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+          containers:
+            - name: discover
+              image: python:3.12-slim       # stdlib only; pin a digest in docs/versions.md
+              command: ["python3", "/app/discover.py"]
+              env:
+                - { name: PROM_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090" }
+                - { name: NEO4J_URL, value: "http://neo4j.aiops-platform.svc.cluster.local:7474" }
+                - { name: CATALOG, value: /app/catalog.json }
+                - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+                - name: NEO4J_AUTH
+                  valueFrom: { secretKeyRef: { name: neo4j-auth, key: NEO4J_AUTH } }
+              volumeMounts:
+                - { name: app, mountPath: /app, readOnly: true }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+          volumes:
+            - name: app
+              configMap: { name: graph-discovery }

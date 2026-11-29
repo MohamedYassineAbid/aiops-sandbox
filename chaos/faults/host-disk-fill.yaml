@@ -1,0 +1,17 @@
+description: One file fills the root filesystem to 92% (runaway log / dump)
+tags: [linux, host]
+steps:
+  - target: linux-inventory-01
+    inject: |
+      set -e
+      SIZE=$(df -B1 --output=size / | tail -1); AVAIL=$(df -B1 --output=avail / | tail -1)
+      N=$((AVAIL - SIZE * 8 / 100))
+      [ "$N" -gt 0 ] && fallocate -l "$N" /var/tmp/chaos-disk-fill
+      df -h /
+    revert: rm -f /var/tmp/chaos-disk-fill
+expect:
+  alerts: [HostFilesystemLow]
+  within: 14m          # the rule waits 10m
+  root_cause: [disk, filesystem, space]
+safety:
+  auto_revert_after: 25m

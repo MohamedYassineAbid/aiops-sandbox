@@ -1,0 +1,17 @@
+description: A checkout release ships a 5 ms inventory timeout (bad config change)
+tags: [kubernetes, deploy]
+steps:
+  - target: local
+    inject: |
+      kubectl -n aiops-demo set env deploy/checkout INVENTORY_TIMEOUT_SECONDS=0.005
+      kubectl -n aiops-demo rollout status deploy/checkout --timeout=180s
+    revert: |
+      kubectl -n aiops-demo set env deploy/checkout INVENTORY_TIMEOUT_SECONDS=1.0
+      kubectl -n aiops-demo rollout status deploy/checkout --timeout=180s
+record_deploy: [checkout]      # incident-service gets the deployment event, as CI would send it
+expect:
+  alerts: [CheckoutHighErrorRate]
+  within: 5m
+  root_cause: [timeout, deploy, release, config]
+safety:
+  auto_revert_after: 15m

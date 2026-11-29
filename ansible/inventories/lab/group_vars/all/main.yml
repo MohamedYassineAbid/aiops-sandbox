@@ -1,0 +1,4 @@
+environment_label: lab
+site_label: onprem
+monitoring_source_ip: 192.168.56.1
+loki_push_url: "http://192.168.56.1:3100/loki/api/v1/push"

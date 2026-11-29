@@ -1,0 +1,21 @@
+description: Idle sessions fill max_connections; the app gets "too many clients"
+tags: [linux, database]
+steps:
+  - target: linux-inventory-01
+    # Superuser sessions may use the reserved slots, so max_connections-2 of them lock out every
+    # normal role (inventory) and still leave one slot to revert with.
+    inject: |
+      MAX=$(runuser -u postgres -- psql -qAt -c 'show max_connections')
+      for i in $(seq 1 $((MAX - 2))); do
+        setsid runuser -u postgres -- psql -qAt -c 'select pg_sleep(1800) /* chaos-hold */' >/dev/null 2>&1 </dev/null &
+      done
+      sleep 5
+      runuser -u postgres -- psql -qAt -c 'select count(*) from pg_stat_activity'
+    revert: |
+      runuser -u postgres -- psql -qAt -c "select count(pg_terminate_backend(pid)) from pg_stat_activity where query like '%chaos-hold%' and pid <> pg_backend_pid()"
+expect:
+  alerts: [InventoryDbUnavailable]
+  within: 4m
+  root_cause: [connection, too many clients, max_connections]
+safety:
+  auto_revert_after: 15m

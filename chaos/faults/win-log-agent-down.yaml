@@ -1,0 +1,12 @@
+description: Alloy service stopped on the Windows host
+tags: [windows, telemetry]
+steps:
+  - target: win-integration-01
+    inject: Stop-Service -Name Alloy -Force
+    revert: Start-Service -Name Alloy
+expect:
+  alerts: [WindowsServiceNotRunning, LogAgentDown]
+  within: 7m
+  root_cause: [alloy, log agent]
+safety:
+  auto_revert_after: 15m

@@ -1,0 +1,34 @@
+# Assumes Alloy is already installed with its Windows installer (see docs/NEXT_STEPS.md, step 5).
+- name: Alloy config
+  ansible.windows.win_template:
+    src: config.alloy.j2
+    dest: 'C:\Program Files\GrafanaLabs\Alloy\config.alloy'
+  notify: Restart Alloy
+
+- name: Firewall rule - Alloy metrics from monitoring only
+  community.windows.win_firewall_rule:
+    name: AIOps Alloy metrics from monitoring
+    localport: "12345"
+    remoteip: "{{ monitoring_source_ip }}"
+    protocol: tcp
+    direction: in
+    action: allow
+    profiles: [private, domain]
+    state: present
+    enabled: true
+
+- name: OrderSync job directory
+  ansible.windows.win_file:
+    path: 'C:\OrderSync'
+    state: directory
+
+- name: OrderSync script
+  ansible.windows.win_copy:
+    src: "{{ playbook_dir }}/../../windows/Invoke-OrderSync.ps1"
+    dest: 'C:\OrderSync\Invoke-OrderSync.ps1'
+
+- name: Alloy running
+  ansible.windows.win_service:
+    name: Alloy
+    start_mode: auto
+    state: started

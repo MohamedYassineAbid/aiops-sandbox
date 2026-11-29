@@ -1,0 +1,38 @@
+- name: Textfile directory
+  ansible.windows.win_file:
+    path: "{{ windows_exporter_textfile_dir }}"
+    state: directory
+
+- name: Download MSI (checksum-verified)
+  ansible.windows.win_get_url:
+    url: "https://github.com/prometheus-community/windows_exporter/releases/download/v{{ windows_exporter_version }}/windows_exporter-{{ windows_exporter_version }}-amd64.msi"
+    dest: 'C:\Windows\Temp\windows_exporter-{{ windows_exporter_version }}.msi'
+    checksum: "{{ windows_exporter_sha256 }}"
+    checksum_algorithm: sha256
+
+- name: Install
+  ansible.windows.win_package:
+    path: 'C:\Windows\Temp\windows_exporter-{{ windows_exporter_version }}.msi'
+    arguments: >-
+      ENABLED_COLLECTORS="{{ windows_exporter_collectors }}"
+      TEXTFILE_DIRS="{{ windows_exporter_textfile_dir }}"
+      LISTEN_ADDR="{{ ansible_host }}" LISTEN_PORT=9182
+    state: present
+
+- name: Firewall rule - monitoring source only
+  community.windows.win_firewall_rule:
+    name: AIOps windows_exporter from monitoring
+    localport: "9182"
+    remoteip: "{{ monitoring_source_ip }}"
+    protocol: tcp
+    direction: in
+    action: allow
+    profiles: [private, domain]
+    state: present
+    enabled: true
+
+- name: Service running
+  ansible.windows.win_service:
+    name: windows_exporter
+    start_mode: auto
+    state: started

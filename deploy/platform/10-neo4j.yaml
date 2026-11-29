@@ -1,0 +1,51 @@
+# Secret neo4j-auth is created by scripts/create-secrets.sh (NEO4J_AUTH=neo4j/<password>).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: neo4j
+  namespace: aiops-platform
+spec:
+  serviceName: neo4j
+  replicas: 1
+  selector:
+    matchLabels: { app: neo4j }
+  template:
+    metadata:
+      labels: { app: neo4j }
+    spec:
+      containers:
+        - name: neo4j
+          image: neo4j:5-community   # pin an exact 5.x tag in docs/versions.md
+          ports:
+            - { name: http, containerPort: 7474 }
+            - { name: bolt, containerPort: 7687 }
+          env:
+            - name: NEO4J_AUTH
+              valueFrom:
+                secretKeyRef: { name: neo4j-auth, key: NEO4J_AUTH }
+            - { name: NEO4J_server_memory_heap_max__size, value: 512m }
+          readinessProbe:
+            tcpSocket: { port: bolt }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 100m, memory: 768Mi }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo4j
+  namespace: aiops-platform
+spec:
+  selector: { app: neo4j }
+  ports:
+    - { name: http, port: 7474 }
+    - { name: bolt, port: 7687 }

@@ -1,0 +1,53 @@
+// Grafana Alloy on linux-inventory-01 → /etc/alloy/config.alloy
+// Reference copy. Ansible renders roles/alloy_linux/templates/config.alloy.j2 from the same content.
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "linux-journal" }
+  forward_to    = [loki.process.host.receiver]
+}
+
+local.file_match "postgres" {
+  path_targets = [{
+    "__path__" = "/var/log/postgresql/postgresql-*-main.log",
+    "job"      = "postgres",
+    "service"  = "inventory-db",
+  }]
+}
+
+loki.source.file "postgres" {
+  targets    = local.file_match.postgres.targets
+  forward_to = [loki.process.host.receiver]
+}
+
+loki.process "host" {
+  stage.static_labels {
+    values = {
+      host        = "linux-inventory-01",
+      os          = "linux",
+      site        = "onprem",
+      environment = "lab",
+    }
+  }
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  endpoint {
+    url = "http://192.168.56.1:3100/loki/api/v1/push"
+  }
+}

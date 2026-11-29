@@ -1,0 +1,18 @@
+description: 400 ms added on the database host's lab interface (slow WAN / congested link)
+tags: [linux, network]
+steps:
+  - target: linux-inventory-01
+    # Only the interface that faces the monitoring host; SSH keeps working, just slower.
+    inject: |
+      IF=$(ip -o route get 192.168.56.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+      tc qdisc replace dev "$IF" root netem delay 400ms 50ms
+      tc qdisc show dev "$IF"
+    revert: |
+      IF=$(ip -o route get 192.168.56.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+      tc qdisc del dev "$IF" root 2>/dev/null || true
+expect:
+  alerts: [CheckoutHighErrorRate, CheckoutHighLatency]
+  within: 6m
+  root_cause: [latency, network, timeout, slow]
+safety:
+  auto_revert_after: 12m

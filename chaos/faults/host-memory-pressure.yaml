@@ -1,0 +1,15 @@
+description: A process takes 92% of available memory (leak / oversized job)
+tags: [linux, host]
+steps:
+  - target: linux-inventory-01
+    inject: |
+      command -v stress-ng >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq stress-ng >/dev/null
+      setsid stress-ng --vm 1 --vm-bytes 92% --vm-keep --timeout 20m >/dev/null 2>&1 </dev/null &
+      sleep 10; free -m | head -2
+    revert: pkill -f 'stress-ng --vm' || true
+expect:
+  alerts: [HostMemoryLow]
+  within: 8m
+  root_cause: [memory]
+safety:
+  auto_revert_after: 15m

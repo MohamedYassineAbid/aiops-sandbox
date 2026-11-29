@@ -1,0 +1,13 @@
+description: The OrderSync scheduled task is disabled (GPO change / manual mistake)
+tags: [windows, job]
+steps:
+  - target: win-integration-01
+    inject: Disable-ScheduledTask -TaskName OrderSync | Out-Null; (Get-ScheduledTask OrderSync).State
+    revert: Enable-ScheduledTask -TaskName OrderSync | Out-Null; Start-ScheduledTask -TaskName OrderSync
+expect:
+  alerts: [OrderSyncStale]
+  within: 25m          # 15 min threshold + up to one 5 min cycle + scrape
+  resolve_within: 10m
+  root_cause: [ordersync, order-sync, scheduled task, job]
+safety:
+  auto_revert_after: 45m
