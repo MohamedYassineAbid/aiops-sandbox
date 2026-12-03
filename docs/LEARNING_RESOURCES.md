@@ -143,9 +143,12 @@ reference), **hands-on** (courses, sandboxes), **YouTube** (channel + what to se
 
 - Docs: [Getting started](https://docs.ansible.com/ansible/latest/getting_started/index.html) ·
   [Roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html) ·
+  [Importing playbooks](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse.html) ·
   [Vault](https://docs.ansible.com/ansible/latest/vault_guide/index.html) ·
   [Windows: using Ansible](https://docs.ansible.com/ansible/latest/os_guide/windows_usage.html) ·
-  [Windows: WinRM setup](https://docs.ansible.com/ansible/latest/os_guide/windows_winrm.html)
+  [Windows: WinRM setup](https://docs.ansible.com/ansible/latest/os_guide/windows_winrm.html) ·
+  [PostgreSQL collection](https://docs.ansible.com/ansible/latest/collections/community/postgresql/index.html) ·
+  [Kubernetes Helm module](https://docs.ansible.com/ansible/latest/collections/kubernetes/core/helm_module.html)
 - YouTube: **Jeff Geerling → "Ansible 101"** (watch episodes 1–6 at least) · TechWorld with Nana → "Ansible full course" ·
   Learn Linux TV → "Getting started with Ansible"
 - Book: [*Ansible for DevOps*](https://www.ansiblefordevops.com/) (Jeff Geerling)

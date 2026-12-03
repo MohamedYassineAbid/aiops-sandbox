@@ -9,7 +9,8 @@ Creates the two standalone hosts of the lab on the VirtualBox host-only network 
 | `win-integration-01` | 192.168.56.30 | `gusztavvargadr/windows-server-2022-standard` (evaluation) | network → Private, `labadmin` (admin), `svc-ordersync` (batch logon), WinRM HTTPS 5986 from .1, Grafana Alloy |
 
 Exporters, Alloy configs and the OrderSync job are deliberately **not** installed here:
-Ansible does that (`make ansible`), so a rebuilt VM can prove that the setup is reproducible.
+Ansible does that (`make ansible`, `make ansible-ordersync`, or everything with `make ansible-site`),
+so a rebuilt VM can prove that the setup is reproducible.
 
 ## Use
 
@@ -37,11 +38,12 @@ cd ../ansible && ansible windows_hosts -m ansible.windows.win_ping   # after the
 
 - **Windows hostname** is `WIN-INTEG-01` (NetBIOS 15-char limit). The identity used everywhere else stays
   `win-integration-01`: that is the Ansible inventory name, which also becomes the `host` label.
-- **Passwords:** `LAB_DB_PASSWORD` is the one `scripts/create-secrets.sh` asks for;
-  `LAB_WIN_ADMIN_PASSWORD` goes into the Ansible vault as `vault_windows_admin_password`;
-  `LAB_ORDERSYNC_PASSWORD` is asked for by `windows/Register-OrderSync.ps1` (task user `WIN-INTEG-01\svc-ordersync`).
-- **Copying `windows/` to the VM** for `Register-OrderSync.ps1`: Ansible copies `Invoke-OrderSync.ps1` to `C:\OrderSync`.
-  For the two setup scripts, use `vagrant upload ../windows C:/lab/windows win-integration-01` and run them in
+- **Passwords:** the same values go into the Ansible vault (`ansible/inventories/lab/group_vars/all/vault.yml`):
+  `LAB_DB_PASSWORD` → `vault_db_password` (also what `scripts/create-secrets.sh` asks for),
+  `LAB_WIN_ADMIN_PASSWORD` → `vault_windows_admin_password`,
+  `LAB_ORDERSYNC_PASSWORD` → `vault_ordersync_password` (task user `WIN-INTEG-01\svc-ordersync`).
+- **OrderSync by hand** (Part 9, before Ansible): `windows/Register-OrderSync.ps1` asks for the task password.
+  `make ansible-ordersync` does the same automatically. To run the manual setup scripts, use `vagrant upload ../windows C:/lab/windows win-integration-01` and run them in
   `vagrant powershell win-integration-01`, or in the VirtualBox GUI (`LAB_WINDOWS_GUI=true`).
 - **KVM conflict:** if `vagrant up` fails with `VERR_VMX_IN_VMX_ROOT_MODE`, another hypervisor holds VT-x.
   Stop KVM/libvirt VMs (or `sudo modprobe -r kvm_intel kvm`) and retry.

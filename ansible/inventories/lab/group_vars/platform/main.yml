@@ -1,0 +1,29 @@
+# ---- Where the platform runs -------------------------------------------------------------
+# kind:     create/use a local kind cluster and load images straight into it (the lab).
+# existing: use the cluster behind kube_context (managed Kubernetes on OVH, k3s on-prem...),
+#           push images to image_registry. Nothing is created; the cluster must exist.
+platform_runtime: kind
+kind_cluster_name: aiops-lab
+kind_config: "{{ repo_root }}/deploy/kind/kind-config.yaml"
+kube_context: "{{ 'kind-' ~ kind_cluster_name if platform_runtime == 'kind' else '' }}"   # '' = current context
+
+# Registry for runtime=existing, e.g. "registry.example.com/aiops/". Must end with "/".
+# Log in first (docker login); Ansible never stores registry credentials.
+image_registry: ""
+
+# ---- Repo + versions ---------------------------------------------------------------------
+repo_root: "{{ playbook_dir | dirname | dirname }}"
+# Empty = latest chart. Pin what you tested (docs/versions.md); same values as scripts/versions.env.
+kps_chart_version: ""
+loki_chart_version: ""
+alloy_chart_version: ""
+
+# ---- Wiring ------------------------------------------------------------------------------
+# The apps reach PostgreSQL on the Linux host from the inventory.
+inventory_db_host: "{{ hostvars[groups['linux_hosts'][0]]['ansible_host'] }}"
+inventory_db_port: 5432
+# Run graph discovery at the end (the CronJob does it every 10 min anyway).
+platform_discover_graph: true
+
+# kubectl pinned to the platform context; every role uses this instead of plain "kubectl".
+kubectl: "kubectl{{ ' --context ' ~ kube_context if kube_context else '' }}"

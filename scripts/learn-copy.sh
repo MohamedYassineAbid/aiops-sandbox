@@ -41,10 +41,21 @@ case "$PART" in
       COPY=(ansible/ansible.cfg ansible/requirements.yml ansible/inventories/lab/hosts.ini
             ansible/inventories/lab/group_vars/all/main.yml ansible/inventories/lab/group_vars/all/vault.yml.example
             ansible/inventories/lab/group_vars/linux_hosts/main.yml ansible/inventories/lab/group_vars/windows_hosts/main.yml
+            ansible/inventories/lab/group_vars/platform/main.yml ansible/README.md
             ansible/roles/alloy_linux/templates/config.alloy.j2
             ansible/roles/windows_exporter/tasks/main.yml
             ansible/roles/alloy_windows/tasks/main.yml ansible/roles/alloy_windows/handlers/main.yml
-            ansible/roles/alloy_windows/templates/config.alloy.j2 ansible/playbooks/preflight.yml);;
+            ansible/roles/alloy_windows/templates/config.alloy.j2
+            ansible/roles/postgresql_inventory/tasks/main.yml
+            ansible/roles/postgresql_inventory/handlers/main.yml
+            ansible/roles/postgresql_inventory/defaults/main.yml
+            ansible/roles/ordersync/tasks/main.yml ansible/roles/ordersync/defaults/main.yml
+            ansible/roles/aiops_images/tasks/main.yml ansible/roles/aiops_images/defaults/main.yml
+            ansible/roles/aiops_secrets/tasks/main.yml ansible/roles/aiops_secrets/templates/secrets.yaml.j2
+            ansible/roles/aiops_workloads/tasks/main.yml ansible/roles/k8s_cluster/tasks/main.yml
+            ansible/roles/monitoring_stack/tasks/main.yml
+            ansible/playbooks/preflight.yml ansible/playbooks/database.yml
+            ansible/playbooks/ordersync.yml ansible/playbooks/platform.yml ansible/playbooks/site.yml);;
   11) TYPE=(graph/discover.py graph/impact.cypher)
       COPY=(graph/catalog.json deploy/platform/00-namespace.yaml deploy/platform/10-neo4j.yaml
             deploy/platform/50-graph-discovery.yaml scripts/discover-graph.sh scripts/lib.sh);;
@@ -53,8 +64,7 @@ case "$PART" in
             incident-service/pytest.ini incident-service/app/__init__.py incident-service/app/schema.sql
             incident-service/app/db.py incident-service/app/ts.py incident-service/tests/__init__.py
             incident-service/tests/conftest.py incident-service/tests/test_incident_service.py
-            deploy/platform/20-incident-service.yaml scripts/simulate-deploy.sh
-            .github/workflows/record-deployment.yml);;
+            deploy/platform/20-incident-service.yaml scripts/simulate-deploy.sh);;
   13) TYPE=(assistant/diag/state.py assistant/diag/tools.py assistant/diag/plans.py assistant/diag/prompts.py
             assistant/diag/guard.py assistant/diag/graph.py)
       COPY=(assistant/Dockerfile assistant/requirements.txt assistant/requirements-dev.txt assistant/pytest.ini
@@ -66,10 +76,9 @@ case "$PART" in
   14) TYPE=()
       COPY=(Makefile .gitignore scripts/up.sh scripts/down.sh scripts/create-secrets.sh scripts/build-and-load.sh
             scripts/port-forward.sh scripts/check-lab.sh deploy/platform/40-networkpolicy.yaml
-            chaos/run.py chaos/README.md chaos/.gitignore chaos/faults/*.yaml
-            .github/workflows/ci.yml);;
+            chaos/run.py chaos/README.md chaos/.gitignore chaos/faults/*.yaml);;
   15) TYPE=()
-      COPY=(README.md docs/NEXT_STEPS.md docs/decisions.md docs/targets.md docs/alerts.md docs/versions.md
+      COPY=(README.md docs/PROJECT_GUIDE.md docs/decisions.md docs/targets.md docs/alerts.md docs/versions.md
             docs/runbook.md docs/security.md docs/limitations.md docs/demo-results.md docs/assistant-eval.md
             docs/sample-incident.md docs/diagrams/architecture.excalidraw docs/diagrams/architecture.png
             docs/diagrams/architecture.svg docs/diagrams/gen_architecture.py docs/incidents/.gitkeep);;

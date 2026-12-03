@@ -9,6 +9,9 @@
 | D5 | incident-service uses SQLite (one replica). | Minimal dependencies; plain SQL makes a move to PostgreSQL easy. |
 | D6 | Correlation is deterministic; the LLM only writes the report from a bounded packet. | Reproducible, testable; monitoring works without the LLM. |
 | D7 | Remediation is advice only; suggested checks pass a read-only denylist. | Safety. No write credentials in the assistant path. |
+| D8 | **Ansible deploys everything** (`playbooks/site.yml`): database, agents, OrderSync, and the platform itself. `make up` stays as a shell shortcut for the lab. | One reproducible path from empty machines to a running platform, which is what a client install needs. |
+| D9 | **Platform runtime is a variable** (`platform_runtime`): `kind` for the lab, `existing` for any conformant cluster (managed Kubernetes on OVH, k3s on-prem) reached through `kube_context`, with images pushed to `image_registry`. Same Helm values and manifests in both. | The lab must not lock the design to kind. Not chosen: Docker Compose on VMs (would duplicate every manifest and lose CronJobs, NetworkPolicy, ServiceMonitors). Open for `existing`: how hosts reach Loki (here a kind NodePort; elsewhere an Ingress or LoadBalancer with TLS), storage classes for Neo4j and the incident DB. |
+| D10 | Images are always `aiops-<name>:dev`, with no commit or version baked in. Build tools restart a Deployment when its image content changes. | Simple local lab; change correlation uses deployment events (webhook / `simulate-deploy.sh`), not image tags. Production would tag with the git SHA. |
 
 ## Assumptions (update if your lab differs)
 

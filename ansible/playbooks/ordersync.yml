@@ -1,0 +1,4 @@
+- name: OrderSync scheduled job on the Windows host
+  hosts: windows_hosts
+  roles:
+    - ordersync

@@ -1,0 +1,41 @@
+- name: Required tools on the control machine
+  ansible.builtin.command: "which {{ item }}"
+  loop: "{{ ['kubectl', 'helm', 'docker', 'git'] + (['kind'] if platform_runtime == 'kind' else []) }}"
+  changed_when: false
+  check_mode: false
+
+- name: Runtime is supported
+  ansible.builtin.assert:
+    that:
+      - platform_runtime in ['kind', 'existing']
+      - platform_runtime == 'kind' or image_registry is match('.+/$')
+    fail_msg: "platform_runtime must be kind or existing; existing needs image_registry ending with '/'."
+
+- name: Existing kind clusters
+  ansible.builtin.command: kind get clusters
+  register: kind_clusters
+  changed_when: false
+  check_mode: false
+  when: platform_runtime == 'kind'
+
+- name: Create kind cluster
+  ansible.builtin.command: "kind create cluster --config {{ kind_config }}"
+  when:
+    - platform_runtime == 'kind'
+    - kind_cluster_name not in kind_clusters.stdout_lines
+
+# After a reboot the kind node container is stopped (the "docker start" step).
+- name: Kind node container is running
+  ansible.builtin.command: "docker start {{ kind_cluster_name }}-control-plane"
+  register: kind_start
+  changed_when: false
+  when: platform_runtime == 'kind'
+
+- name: API server answers
+  ansible.builtin.command: "{{ kubectl }} get --raw /readyz"
+  register: readyz
+  until: readyz.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: false
+  check_mode: false

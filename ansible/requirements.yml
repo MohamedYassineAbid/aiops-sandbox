@@ -2,3 +2,5 @@ collections:
   - name: ansible.windows
   - name: community.windows
   - name: community.general
+  - name: community.postgresql
+  - name: kubernetes.core   # helm modules only: needs the helm binary, not the Python kubernetes lib

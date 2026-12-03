@@ -1,0 +1,4 @@
+- name: PostgreSQL inventory-db on the Linux host
+  hosts: linux_hosts
+  roles:
+    - postgresql_inventory

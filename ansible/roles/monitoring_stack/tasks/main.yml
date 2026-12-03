@@ -1,0 +1,26 @@
+- name: Helm repositories
+  kubernetes.core.helm_repository:
+    name: "{{ item.name }}"
+    repo_url: "{{ item.url }}"
+  loop:
+    - { name: prometheus-community, url: "https://prometheus-community.github.io/helm-charts" }
+    - { name: grafana, url: "https://grafana.github.io/helm-charts" }
+
+- name: Helm releases (kube-prometheus-stack, Loki, Alloy)
+  kubernetes.core.helm:
+    name: "{{ item.name }}"
+    chart_ref: "{{ item.chart }}"
+    chart_version: "{{ item.version or omit }}"
+    release_namespace: monitoring
+    create_namespace: true
+    values_files: ["{{ repo_root }}/deploy/monitoring/{{ item.values }}"]
+    kube_context: "{{ kube_context or omit }}"
+    update_repo_cache: false
+    wait: true
+    wait_timeout: 10m
+  loop:
+    - { name: monitoring, chart: prometheus-community/kube-prometheus-stack, values: kube-prometheus-values.yaml, version: "{{ kps_chart_version }}" }
+    - { name: loki,       chart: grafana/loki,                               values: loki-values.yaml,            version: "{{ loki_chart_version }}" }
+    - { name: alloy,      chart: grafana/alloy,                              values: alloy-values.yaml,           version: "{{ alloy_chart_version }}" }
+  loop_control:
+    label: "{{ item.name }}"

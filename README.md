@@ -99,11 +99,11 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 |---|---|---|---|
 | **Docker** | Building images, running kind nodes | The standard; kind needs it | Podman, Buildah |
 | **Kubernetes via kind** | Running the apps and the platform | Real Kubernetes API on one PC, disposable in a minute | k3d / k3s (lighter), minikube, a managed cluster (EKS/AKS/GKE) |
-| **Kustomize** | App manifests + image tag = git SHA | Built into kubectl, no templating language | Helm charts, Jsonnet, Timoni |
+| **Kustomize** | App manifests (images `aiops-<name>:dev`) | Built into kubectl, no templating language | Helm charts, Jsonnet, Timoni |
 | **Helm** | Installing the monitoring stack | Upstream charts for Prometheus, Loki, Alloy | Operators alone, Argo CD / Flux (GitOps) |
 | **Vagrant + VirtualBox** | The Linux and Windows "servers" | Reproducible VMs from a file, with snapshots for rebuild tests | libvirt/KVM, Multipass, Proxmox, cloud VMs (Terraform) |
 | **Windows Server + scheduled task + PowerShell** | OrderSync integration job | Many real estates run critical batch jobs on Windows; they need monitoring too | Windows containers, Windows nodes in Kubernetes |
-| **Ansible** | node_exporter, windows_exporter and Alloy on both OSes; fault injection | Agentless (SSH and WinRM), idempotent, one tool for Linux and Windows | Salt, Puppet, Chef, PowerShell DSC, cloud-init |
+| **Ansible** | The whole deployment: database, exporters and Alloy on both OSes, OrderSync, and the platform on kind or an existing cluster; fault injection | Agentless (SSH and WinRM), idempotent, one tool for Linux and Windows | Salt, Puppet, Chef, PowerShell DSC, cloud-init |
 
 ### Observability
 
@@ -162,11 +162,11 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 |---|---|
 | `app/` | `checkout` and `inventory` FastAPI services (JSON logs, `/metrics`, `dependency_requests_total`) |
 | `deploy/kind/` | kind cluster config (Loki published on the private lab interface only) |
-| `deploy/kubernetes/` | App manifests + kustomization (image tag = git SHA) |
+| `deploy/kubernetes/` | App manifests + kustomization |
 | `deploy/monitoring/` | Helm values, ServiceMonitors, alert rules, Grafana dashboard |
 | `deploy/platform/` | Neo4j, incident-service, assistant, graph-discovery CronJob, NetworkPolicy |
 | `vagrant/` | Vagrantfile + provisioning for the Linux and Windows VMs |
-| `ansible/` | Roles for node_exporter, windows_exporter and Alloy on both OSes |
+| `ansible/` | `site.yml` deploys it all: PostgreSQL, node_exporter, windows_exporter, Alloy, OrderSync task, and the platform (cluster, Helm charts, secrets, images, manifests) |
 | `alloy/` | Reference Alloy configs for the Linux and Windows hosts |
 | `windows/` | OrderSync job, task registration, firewall script |
 | `graph/` | `discover.py` (graph from Prometheus), `catalog.json` (owners, flows), `impact.cypher` |
@@ -178,25 +178,101 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 
 ---
 
-## 6. Quick start
+## 6. Starting the lab
 
-Prerequisites: Docker, kind, kubectl, Helm, Vagrant + VirtualBox, Ansible, Python 3.12+, about 16 GB RAM.
+There are two ways to start it. **With Ansible** (recommended) one command configures the hosts and
+deploys the platform. **Without Ansible** you configure the hosts by hand and deploy the platform
+with `make up`. Both start the same way (6.2) and end the same way (6.5).
+
+### 6.1 Prerequisites
+
+| Need | Version / note |
+|---|---|
+| Docker, kind, kubectl, Helm | Recent versions; kind node image is set in `deploy/kind/kind-config.yaml` |
+| Vagrant + VirtualBox | For the two lab VMs |
+| Python 3.12+ | Tests, chaos runner, docs server |
+| Ansible (path A only) | `ansible-core` 2.16+ |
+| RAM | Linux VM 2 GB + Windows VM 4 GB + kind stack about 5 GB: **16 GB recommended**, about 8 GB works without the Windows VM (`LAB_WINDOWS_AUTOSTART=false`) |
+| Disk | About 30 GB (the Windows box alone is about 10 GB) |
+
+### 6.2 Common start (both paths)
 
 ```bash
-make vms-up        # Linux + Windows lab VMs (vagrant/README.md)
-make ansible       # exporters + Alloy on both hosts
-make test          # unit tests, no cluster needed
-make up            # kind + monitoring + apps + platform + first graph discovery
-make pf            # port-forwards: Grafana :3000, Prometheus :9090, Alertmanager :9093,
+cd ~/Documents/Aiops
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r incident-service/requirements-dev.txt -r assistant/requirements-dev.txt
+make test                       # unit tests, no cluster needed
+
+cp vagrant/lab.env.example vagrant/lab.env
+$EDITOR vagrant/lab.env         # LAB_DB_PASSWORD, LAB_WIN_ADMIN_PASSWORD, LAB_ORDERSYNC_PASSWORD, SSH key
+make vms-up                     # Linux VM: PostgreSQL + firewall. Windows VM: WinRM HTTPS, accounts, Alloy
+make vms-snapshot               # clean "baseline" to come back to (make vms-restore)
+```
+
+Output: `make vms-status` shows both VMs running; `psql -h 192.168.56.20 -U inventory inventory` works.
+
+### 6.3 Path A: with Ansible (recommended)
+
+```bash
+make ansible-deps               # Ansible collections, once
+
+cp ansible/inventories/lab/group_vars/all/vault.yml.example ansible/inventories/lab/group_vars/all/vault.yml
+$EDITOR ansible/inventories/lab/group_vars/all/vault.yml     # same passwords as vagrant/lab.env
+mkdir -p ~/.ansible && (umask 077; $EDITOR ~/.ansible/aiops-lab.vault-pass)   # a vault passphrase
+export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/aiops-lab.vault-pass
+ansible-vault encrypt ansible/inventories/lab/group_vars/all/vault.yml
+
+$EDITOR ansible/inventories/lab/group_vars/windows_hosts/main.yml  # windows_exporter_sha256 from the release page
+
+make ansible-site               # preflight → PostgreSQL → exporters + Alloy → OrderSync → platform
+make ansible-site               # run again: changed=0 proves it is idempotent
+```
+
+`make ansible-site` runs, in order: `preflight.yml`, `database.yml`, `configure-exporters.yml`,
+`ordersync.yml`, `platform.yml` (kind cluster, Helm charts, secrets, images, apps, platform, first
+graph discovery). Each one can also run alone: `make ansible-db`, `make ansible`,
+`make ansible-ordersync`, `make ansible-platform`. Details: [`ansible/README.md`](ansible/README.md).
+
+### 6.4 Path B: without Ansible
+
+1. **Linux host by hand:** install node_exporter and Alloy on `linux-inventory-01` and open their ports
+   to 192.168.56.1 only ([`docs/LEARNING_PATH.md`](docs/LEARNING_PATH.md), Part 8; config in `alloy/linux.alloy`).
+2. **Windows host by hand:** install windows_exporter, run `windows/Set-MonitoringFirewall.ps1` and
+   `windows/Register-OrderSync.ps1`, copy `alloy/windows.alloy` (LEARNING_PATH Part 9).
+   Alloy itself is already installed by Vagrant (`LAB_INSTALL_ALLOY=true`).
+3. **Platform:**
+
+```bash
+make up        # kind cluster, Helm charts, asks for secrets (scripts/create-secrets.sh), images, apps, platform
+```
+
+You can do step 3 alone to get the platform running quickly. The host alerts (`HostTelemetryMissing`,
+`LogAgentDown`) then fire until steps 1–2 are done, which is the platform working as designed.
+
+### 6.5 Use it (both paths)
+
+```bash
+make pf            # second terminal: Grafana :3000, Prometheus :9090, Alertmanager :9093,
                    # incident :8081, assistant :8082, Neo4j :7474
-make check         # acceptance checks
+make check         # acceptance checks: all PASS
 make graph         # rediscover the dependency graph now (prints drift)
 make chaos-list    # the fault catalog
 make chaos F=pg-down          # inject → detect → diagnose → revert → resolve, one CSV row
 make chaos-all TAG=database   # a whole family of faults, then a results table
 make diagnose      # assistant report for the newest incident
-make down          # delete the kind cluster (VMs untouched)
 ```
+
+Stop and restart:
+
+```bash
+make down          # delete the kind cluster (VMs untouched)
+make vms-halt      # stop the VMs
+docker start aiops-lab-control-plane   # after a reboot, if you kept the cluster
+```
+
+Images are always `aiops-<name>:dev` (no commit or version). A rebuild (`make build`, or the Ansible
+platform playbook) restarts only the Deployments whose image changed. To start over completely, see
+[`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) §12.
 
 ## 7. The fault catalog
 
@@ -219,10 +295,9 @@ this README first, plus all the docs below, with working links and diagrams.
 
 | Doc | Read it for |
 |---|---|
+| [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) | **Start here:** the whole project explained, every tech choice compared, all steps with outputs and expected questions |
 | [`docs/LEARNING_PATH.md`](docs/LEARNING_PATH.md) | Rebuilding the lab part by part (15 parts), with exercises |
-| [`docs/RESUME_PART4.md`](docs/RESUME_PART4.md) | Where to continue if you stopped at Part 4 before the fault-catalog changes |
 | [`docs/LEARNING_RESOURCES.md`](docs/LEARNING_RESOURCES.md) | Docs, courses and videos per topic |
-| [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | The ordered build and operate guide |
 | [`docs/decisions.md`](docs/decisions.md) | Why the architecture is the way it is |
 | [`docs/alerts.md`](docs/alerts.md), [`docs/runbook.md`](docs/runbook.md) | What each alert means and what to check |
 | [`docs/security.md`](docs/security.md), [`docs/limitations.md`](docs/limitations.md) | Lab compromises and what production would change |

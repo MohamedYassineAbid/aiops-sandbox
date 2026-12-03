@@ -1,0 +1,11 @@
+inventory_db_name: inventory
+inventory_db_user: inventory
+inventory_db_password: "{{ vault_db_password }}"
+# false: set the password only when the role is created (SCRAM hashes cannot be compared, so
+# setting it every run would always report "changed"). Rotate with:  -e inventory_db_rotate_password=true
+inventory_db_rotate_password: false
+# Who may connect over TCP: the monitoring/workstation side, where the kind node NATs from.
+inventory_db_clients: ["{{ monitoring_source_ip }}/32"]
+inventory_db_listen: "localhost,{{ ansible_host }}"
+inventory_db_seed:
+  - { sku: SKU-1, qty: 1000 }

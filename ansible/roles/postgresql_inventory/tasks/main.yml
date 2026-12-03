@@ -1,0 +1,105 @@
+# Same result as vagrant/provision/linux.sh, so a host that was not built by Vagrant
+# (a client VM, an OVH instance) gets the database from Ansible alone.
+- name: Packages
+  ansible.builtin.apt:
+    name: [postgresql, python3-psycopg2, acl, ufw]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Find the installed PostgreSQL major version
+  ansible.builtin.find:
+    paths: /etc/postgresql
+    file_type: directory
+  register: pg_versions
+
+- name: Remember config directory
+  ansible.builtin.set_fact:
+    pg_conf_dir: "{{ (pg_versions.files | map(attribute='path') | sort | last) }}/main"
+
+- name: Listen on the lab interface
+  ansible.builtin.lineinfile:
+    path: "{{ pg_conf_dir }}/postgresql.conf"
+    regexp: '^#?listen_addresses\s*='
+    line: "listen_addresses = '{{ inventory_db_listen }}'"
+  notify: Restart postgresql
+
+- name: Allow the platform to connect (scram only)
+  ansible.builtin.lineinfile:
+    path: "{{ pg_conf_dir }}/pg_hba.conf"
+    regexp: '^host\s+{{ inventory_db_name }}\s+{{ inventory_db_user }}\s+{{ item | regex_escape }}\s'
+    line: "host {{ inventory_db_name }} {{ inventory_db_user }} {{ item }} scram-sha-256 # aiops-lab"
+  loop: "{{ inventory_db_clients }}"
+  notify: Reload postgresql
+
+- name: PostgreSQL enabled and running
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: Apply config changes before creating objects
+  ansible.builtin.meta: flush_handlers
+
+- name: Application role
+  community.postgresql.postgresql_user:
+    name: "{{ inventory_db_user }}"
+    password: "{{ inventory_db_password }}"
+    no_password_changes: "{{ not inventory_db_rotate_password | bool }}"
+    role_attr_flags: LOGIN
+  become: true
+  become_user: postgres
+  no_log: true
+
+- name: Database
+  community.postgresql.postgresql_db:
+    name: "{{ inventory_db_name }}"
+    owner: "{{ inventory_db_user }}"
+  become: true
+  become_user: postgres
+
+- name: Stock table
+  community.postgresql.postgresql_table:
+    db: "{{ inventory_db_name }}"
+    name: stock
+    columns: ["sku text PRIMARY KEY", "qty int NOT NULL"]
+  become: true
+  become_user: postgres
+
+- name: Seed rows (only if missing)
+  community.postgresql.postgresql_query:
+    db: "{{ inventory_db_name }}"
+    query: "INSERT INTO stock VALUES (%(sku)s, %(qty)s) ON CONFLICT DO NOTHING"
+    named_args: "{{ item }}"
+  loop: "{{ inventory_db_seed }}"
+  register: seed
+  changed_when: seed.rowcount | default(0) > 0
+  become: true
+  become_user: postgres
+
+- name: Least privilege on the table
+  community.postgresql.postgresql_privs:
+    db: "{{ inventory_db_name }}"
+    type: table
+    objs: stock
+    privs: SELECT,UPDATE
+    roles: "{{ inventory_db_user }}"
+  become: true
+  become_user: postgres
+
+- name: Firewall - SSH
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+
+- name: Firewall - PostgreSQL from the platform only
+  community.general.ufw:
+    rule: allow
+    src: "{{ item | regex_replace('/32$', '') }}"
+    port: "{{ inventory_db_port | default(5432) | string }}"
+    proto: tcp
+  loop: "{{ inventory_db_clients }}"
+
+- name: Firewall enabled
+  community.general.ufw:
+    state: enabled

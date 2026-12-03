@@ -30,7 +30,6 @@ kubectl -n aiops-platform create configmap graph-discovery \
 kubectl apply -f deploy/platform/
 kubectl apply -f deploy/monitoring/servicemonitors.yaml -f deploy/monitoring/rules-app.yaml \
               -f deploy/monitoring/rules-hosts.yaml -f deploy/monitoring/dashboards/
-kubectl -n aiops-platform rollout restart deploy/incident-service deploy/assistant
 kubectl -n aiops-demo rollout status deploy/checkout --timeout=180s
 kubectl -n aiops-demo rollout status deploy/inventory --timeout=180s
 kubectl -n aiops-platform rollout status statefulset/neo4j --timeout=300s

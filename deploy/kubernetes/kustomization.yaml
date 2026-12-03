@@ -5,9 +5,3 @@ resources:
   - 10-inventory.yaml
   - 20-checkout.yaml
   - 30-loadgen.yaml
-# scripts/build-and-load.sh rewrites these tags to the current git SHA.
-images:
-  - name: aiops-checkout
-    newTag: dev
-  - name: aiops-inventory
-    newTag: dev

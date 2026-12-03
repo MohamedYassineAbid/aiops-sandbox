@@ -20,8 +20,7 @@ PORT = int(os.getenv("PORT", "8765"))
 # Ordered sidebar entries: (label, path relative to the repo root). The first one is the home page.
 SIDEBAR = [
     ("Project README",     "README.md"),
-    ("Resume at Part 4",   "docs/RESUME_PART4.md"),
-    ("Next Steps",         "docs/NEXT_STEPS.md"),
+    ("Project Guide",      "docs/PROJECT_GUIDE.md"),
     ("Learning Path",      "docs/LEARNING_PATH.md"),
     ("Learning Resources", "docs/LEARNING_RESOURCES.md"),
     ("Fault Catalog",      "chaos/README.md"),

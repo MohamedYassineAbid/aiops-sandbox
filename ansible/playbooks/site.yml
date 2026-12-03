@@ -1,0 +1,12 @@
+# Everything, in dependency order: hosts first (the apps need the database, Prometheus needs the
+# exporters), then the platform. Re-run safe: a second run should report changed=0.
+- name: Preflight
+  ansible.builtin.import_playbook: preflight.yml
+- name: Database
+  ansible.builtin.import_playbook: database.yml
+- name: Exporters and log agents
+  ansible.builtin.import_playbook: configure-exporters.yml
+- name: Windows job
+  ansible.builtin.import_playbook: ordersync.yml
+- name: Platform
+  ansible.builtin.import_playbook: platform.yml

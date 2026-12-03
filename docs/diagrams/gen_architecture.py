@@ -81,7 +81,7 @@ RED = "#c92a2a"
 # ---------------- title ----------------
 text(40, 14, "Hybrid AIOps Monitoring & Smart Diagnosis Lab: full project", fs=36)
 text(42, 62, "Kubernetes + standalone Linux & Windows · Prometheus · Loki · Alloy · GitHub deployments · "
-             "Neo4j · LangGraph · Ansible · Vagrant", fs=16, color="#495057")
+             "Neo4j · LangGraph · Ansible · Vagrant · fault catalog", fs=16, color="#495057")
 
 # ---------------- kind cluster ----------------
 frame(40, 95, 1500, 725, 'Workstation 192.168.56.1 · kind cluster "aiops-lab" (Docker)', "#1e1e1e",
@@ -93,7 +93,7 @@ box(110, 210, 190, 60, "loadgen\n(curl loop)", *BLUE)
 box(110, 330, 190, 80, "checkout\nFastAPI :8000", *BLUE, fs=17)
 box(110, 480, 190, 80, "inventory\nFastAPI :8000", *BLUE, fs=17)
 box(330, 470, 190, 110, "no fault switch\nfaults injected\nfrom outside\n(chaos/faults)", *NOTE, fs=14)
-box(330, 610, 190, 110, "JSON logs\n/health · /metrics\nimage tag =\ngit SHA", *NOTE, fs=14)
+box(330, 610, 190, 110, "JSON logs\n/health · /metrics\nimages\naiops-<name>:dev", *NOTE, fs=14)
 arrow([(205, 270), (205, 330)])
 text(215, 285, "POST /checkout", fs=14)
 arrow([(205, 410), (205, 480)])
@@ -118,7 +118,10 @@ text(730, 640, "Alloy push\n:3100 (hosts)", fs=14, color=GREEN[0])
 # ns aiops-platform
 frame(1100, 150, 420, 610, "ns: aiops-platform", PURPLE[0], bg="#f3f0ff")
 box(1140, 210, 330, 100, "incident-service\nFastAPI + SQLite\n/alerts · /webhooks/github · /context", *PURPLE, fs=15)
-box(1140, 390, 330, 80, "Neo4j dependency graph\nService · Host · BusinessFlow", *PURPLE, fs=15)
+box(1140, 390, 200, 80, "Neo4j graph\nService · Host\nBusinessFlow", *PURPLE, fs=15)
+box(1360, 390, 120, 80, "graph-\ndiscovery\nCronJob 10m", *PURPLE, fs=13)
+arrow([(1360, 430), (1340, 430)], color=PURPLE[0])
+text(1352, 476, "reads Prometheus", fs=12, color=PURPLE[0])
 box(1140, 550, 330, 120, "LangGraph assistant\nvalidate → gather evidence\n→ impact → draft report\n→ verify citations + safety",
     *PURPLE, fs=15)
 arrow([(1040, 410), (1140, 280)], color=PURPLE[0])  # Alertmanager -> incident
@@ -162,7 +165,7 @@ arrow([(655, 1020), (655, 460)], color=GREEN[0])                                
 arrow([(1395, 1020), (1395, 860), (720, 860), (720, 460)], color=GREEN[0])             # windows logs
 
 # ---------------- external ----------------
-box(1620, 200, 330, 100, "GitHub\nActions: record-deployment\ndeployment_status (commit SHA)", *GREY, fs=15)
+box(1620, 200, 330, 100, "GitHub deployment_status\nwebhook (commit SHA)\nor scripts/simulate-deploy.sh", *GREY, fs=15)
 arrow([(1620, 245), (1470, 245)], color=GREY[0])
 text(1550, 255, "signed\nwebhook\n(HMAC)", fs=13, color=GREY[0])
 box(1620, 560, 330, 80, "LLM provider\n(pluggable, e.g. Claude)", *GREY, fs=15)
@@ -171,13 +174,15 @@ text(1548, 648, "bounded\nevidence\npacket only", fs=13, color=GREY[0])
 box(1620, 740, 330, 110, "On-call engineer\nreads report + Grafana\ndecides (no auto-remediation)", *GREY, fs=15)
 arrow([(1440, 670), (1440, 790), (1620, 790)], color=PURPLE[0])
 text(1452, 828, "evidence-cited\ndiagnosis report", fs=13, color=PURPLE[0])
-box(1620, 990, 330, 120,
-    "Ansible (workstation)\nnode_exporter · windows_exporter\nalloy_linux · alloy_windows\nSSH (Linux) · WinRM HTTPS (Win)",
+box(1620, 960, 370, 170,
+    "Ansible (workstation): make ansible-site\nhosts: PostgreSQL · node/windows_exporter\nAlloy · OrderSync task\nplatform: kind · Helm · secrets\nimages · manifests\nSSH · WinRM HTTPS · kubectl/helm",
     *GREY, fs=14)
 arrow([(1620, 1050), (1500, 1050)], color=GREY[0], style="dashed")
-arrow([(1785, 1110), (1785, 1222), (880, 1222), (880, 1170)], color=GREY[0], style="dashed")
+arrow([(1785, 1130), (1785, 1222), (880, 1222), (880, 1170)], color=GREY[0], style="dashed")
+arrow([(1960, 960), (1960, 875), (1500, 875), (1500, 822)], color=GREY[0], style="dashed")
+text(1560, 880, "deploys the platform", fs=13, color=GREY[0])
 arrow([(880, 1222), (420, 1222), (420, 1170)], color=GREY[0], style="dashed")
-text(1560, 1228, "configures exporters + Alloy on both hosts", fs=13, color=GREY[0])
+text(1560, 1228, "configures both hosts (DB, agents, OrderSync)", fs=13, color=GREY[0])
 
 # ---------------- legend ----------------
 frame(2010, 95, 520, 380, "Legend", "#1e1e1e", style="solid", fs=22)
@@ -199,7 +204,7 @@ steps = [
     "1. Failure injected: inventory fault, PostgreSQL\n    stopped, bad deploy, OrderSync failing",
     "2. Symptoms: metrics + logs with the same\n    service / host labels on every target",
     "3. Alert rule fires (e.g. 5xx > 5% for 2m)\n    → Alertmanager → incident-service",
-    "4. Correlate: deployments ±2h (commit SHA)\n    + Neo4j impact path → business flow",
+    "4. Correlate: deployment events ±2h\n    + Neo4j impact path → business flow",
     "5. LangGraph gathers bounded evidence\n    M# metrics · L# logs · D# deploys · G1 · C1",
     "6. LLM drafts report → citations verified,\n    unsafe actions filtered, fallback if LLM down",
     "7. Human reads facts vs hypotheses\n    and decides; nothing is auto-remediated",

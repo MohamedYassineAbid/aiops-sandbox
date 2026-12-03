@@ -94,7 +94,7 @@ if ($env:LAB_INSTALL_ALLOY -eq "true") {
     }
     Write-Host "    Alloy service: $((Get-Service Alloy).Status); arguments: $((Get-ItemProperty $key).Arguments -join ' ')"
   } catch {
-    Write-Warning "Alloy install/config failed: $($_.Exception.Message). Install it manually (docs/NEXT_STEPS.md step 5)."
+    Write-Warning "Alloy install/config failed: $($_.Exception.Message). Install it manually: https://grafana.com/docs/alloy/latest/set-up/install/windows/"
   }
 }
 

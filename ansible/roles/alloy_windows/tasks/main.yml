@@ -1,4 +1,4 @@
-# Assumes Alloy is already installed with its Windows installer (see docs/NEXT_STEPS.md, step 5).
+# Assumes Alloy is already installed with its Windows installer (https://grafana.com/docs/alloy/latest/set-up/install/windows/).
 - name: Alloy config
   ansible.windows.win_template:
     src: config.alloy.j2
@@ -16,16 +16,6 @@
     profiles: [private, domain]
     state: present
     enabled: true
-
-- name: OrderSync job directory
-  ansible.windows.win_file:
-    path: 'C:\OrderSync'
-    state: directory
-
-- name: OrderSync script
-  ansible.windows.win_copy:
-    src: "{{ playbook_dir }}/../../windows/Invoke-OrderSync.ps1"
-    dest: 'C:\OrderSync\Invoke-OrderSync.ps1'
 
 - name: Alloy running
   ansible.windows.win_service:

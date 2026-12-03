@@ -1,0 +1,56 @@
+# Images are always aiops-<name>:dev (no commit or version in the tag or the image).
+# "changed" means the image content changed; aiops_workloads then restarts those Deployments,
+# because with a fixed tag Kubernetes cannot notice a new image on its own.
+- name: Image prefix
+  ansible.builtin.set_fact:
+    aiops_image_prefix: "{{ image_registry if platform_runtime == 'existing' else '' }}"
+
+- name: Build images (Docker cache makes unchanged builds fast)
+  ansible.builtin.shell: |
+    set -o pipefail
+    img="{{ aiops_image_prefix }}aiops-{{ item.name }}:dev"
+    old=$(docker image inspect -f '{{ '{{' }}.Id{{ '}}' }}' "$img" 2>/dev/null || true)
+    docker build -q --provenance=false -t "$img" {{ ('-f ' ~ item.dockerfile) if item.dockerfile is defined else '' }} {{ item.context }} >/dev/null
+    new=$(docker image inspect -f '{{ '{{' }}.Id{{ '}}' }}' "$img")
+    echo "$new"
+    [ "$old" = "$new" ] || echo CHANGED
+  args:
+    chdir: "{{ repo_root }}"
+    executable: /bin/bash
+  loop: "{{ aiops_images }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: built
+  changed_when: "'CHANGED' in built.stdout"
+
+# ---- kind: load when the image changed or the node does not have it ----------------------
+# (--provenance=false keeps the image ID stable when nothing changed; without it every build differs)
+- name: Image present on the kind node
+  ansible.builtin.command: >-
+    docker exec {{ kind_cluster_name }}-control-plane crictl inspecti
+    docker.io/library/aiops-{{ item.item.name }}:dev
+  loop: "{{ built.results }}"
+  loop_control: { label: "{{ item.item.name }}" }
+  register: on_node
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: platform_runtime == 'kind'
+
+- name: Load images into kind
+  ansible.builtin.command: "kind load docker-image aiops-{{ item.item.item.name }}:dev --name {{ kind_cluster_name }}"
+  loop: "{{ on_node.results }}"
+  loop_control: { label: "{{ item.item.item.name }}" }
+  when: platform_runtime == 'kind' and (item.rc != 0 or item.item is changed)
+
+# ---- existing cluster: push to the registry ---------------------------------------------
+- name: Push images
+  ansible.builtin.command: "docker push {{ image_registry }}aiops-{{ item.name }}:dev"
+  loop: "{{ aiops_images }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: pushed
+  changed_when: pushed.stdout is search('Pushed')
+  when: platform_runtime == 'existing'
+
+- name: Remember which images changed
+  ansible.builtin.set_fact:
+    aiops_changed_images: "{{ built.results | select('changed') | map(attribute='item') | list }}"

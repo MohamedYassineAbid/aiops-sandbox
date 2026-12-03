@@ -1,0 +1,6 @@
+# name = image aiops-<name>:dev and the Deployment that runs it
+aiops_images:
+  - { name: checkout, namespace: aiops-demo, context: app/checkout }
+  - { name: inventory, namespace: aiops-demo, context: app/inventory }
+  - { name: incident-service, namespace: aiops-platform, context: ".", dockerfile: incident-service/Dockerfile }
+  - { name: assistant, namespace: aiops-platform, context: assistant }

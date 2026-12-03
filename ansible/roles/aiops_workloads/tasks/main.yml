@@ -1,0 +1,73 @@
+# Manifests are rendered in memory with the image tag from aiops_images; the files in Git are
+# never rewritten (scripts/build-and-load.sh edits kustomization.yaml, this does not).
+- name: Render apps (kustomize) and platform manifests (plain files, in name order)
+  ansible.builtin.shell: |
+    set -o pipefail
+    kubectl kustomize deploy/kubernetes
+    awk 'FNR==1{print "---"}1' deploy/platform/*.yaml
+  args:
+    chdir: "{{ repo_root }}"
+    executable: /bin/bash
+  register: manifests
+  changed_when: false
+  check_mode: false
+
+- name: Graph discovery code as a ConfigMap
+  ansible.builtin.shell: |
+    set -o pipefail
+    {{ kubectl }} -n aiops-platform create configmap graph-discovery \
+      --from-file=graph/discover.py --from-file=graph/catalog.json --dry-run=client -o yaml \
+      | {{ kubectl }} apply -f -
+  args:
+    chdir: "{{ repo_root }}"
+    executable: /bin/bash
+  register: cm
+  changed_when: cm.stdout is search('created|configured')
+
+- name: Apply apps and platform (registry prefix and pull policy only for an existing cluster)
+  ansible.builtin.command:
+    cmd: "{{ kubectl }} apply -f -"
+    stdin: >-
+      {{ manifests.stdout if not aiops_image_prefix else manifests.stdout
+         | regex_replace('(?m)^(\s*image:\s*)aiops-([a-z-]+):dev(\s*\n\s*imagePullPolicy:\s*)IfNotPresent',
+                         '\1' ~ aiops_image_prefix ~ 'aiops-\2:dev\3Always') }}
+  register: workloads
+  changed_when: workloads.stdout is search('created|configured')
+
+- name: Restart Deployments whose image changed (same tag, new content)
+  ansible.builtin.command: "{{ kubectl }} -n {{ item.namespace }} rollout restart deploy/{{ item.name }}"
+  loop: "{{ aiops_changed_images | default([]) }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Monitoring objects (ServiceMonitors, rules, dashboards)
+  ansible.builtin.command: >-
+    {{ kubectl }} apply
+    -f {{ repo_root }}/deploy/monitoring/servicemonitors.yaml
+    -f {{ repo_root }}/deploy/monitoring/rules-app.yaml
+    -f {{ repo_root }}/deploy/monitoring/rules-hosts.yaml
+    -f {{ repo_root }}/deploy/monitoring/dashboards/
+  register: mon
+  changed_when: mon.stdout is search('created|configured')
+
+- name: Rollouts finish
+  ansible.builtin.command: "{{ kubectl }} -n {{ item.ns }} rollout status {{ item.obj }} --timeout={{ item.t }}"
+  loop:
+    - { ns: aiops-demo,     obj: deploy/checkout,         t: 180s }
+    - { ns: aiops-demo,     obj: deploy/inventory,        t: 180s }
+    - { ns: aiops-platform, obj: deploy/incident-service, t: 180s }
+    - { ns: aiops-platform, obj: deploy/assistant,        t: 180s }
+    - { ns: aiops-platform, obj: statefulset/neo4j,       t: 300s }
+  loop_control: { label: "{{ item.obj }}" }
+  changed_when: false
+
+- name: First graph discovery (not fatal; the CronJob retries every 10 min)
+  ansible.builtin.command: "{{ repo_root }}/scripts/discover-graph.sh"
+  register: discovery
+  changed_when: false
+  failed_when: false
+  when: platform_discover_graph | bool
+
+- name: Discovery result
+  ansible.builtin.debug:
+    msg: "{{ discovery.stdout_lines[-5:] if discovery.rc == 0 else 'graph discovery failed for now: ' ~ discovery.stderr }}"
+  when: platform_discover_graph | bool

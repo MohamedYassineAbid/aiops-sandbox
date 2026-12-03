@@ -1,4 +1,4 @@
-.PHONY: help up down secrets build graph pf check test lint chaos-list chaos chaos-all chaos-inject chaos-revert diagnose ansible-check ansible
+.PHONY: help up down secrets build graph pf check test lint chaos-list chaos chaos-all chaos-inject chaos-revert diagnose ansible-check ansible ansible-deps ansible-db ansible-ordersync ansible-platform ansible-site
 
 help:            ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -9,7 +9,7 @@ down:            ## delete the kind cluster (VMs untouched)
 	./scripts/down.sh
 secrets:         ## create/refresh Kubernetes secrets interactively
 	./scripts/create-secrets.sh
-build:           ## build images with the git SHA and load into kind
+build:           ## build aiops-*:dev images, load into kind, restart what changed
 	./scripts/build-and-load.sh
 graph:           ## rediscover the dependency graph from Prometheus now (CronJob does it every 10 min)
 	./scripts/discover-graph.sh
@@ -25,7 +25,7 @@ lint:            ## static checks
 	bash -n scripts/*.sh
 	python -m py_compile app/*/main.py incident-service/app/*.py assistant/diag/*.py graph/discover.py chaos/run.py
 	python3 chaos/run.py list >/dev/null
-	cd ansible && ansible-playbook --syntax-check playbooks/configure-exporters.yml playbooks/preflight.yml
+	cd ansible && for p in playbooks/*.yml; do ansible-playbook --syntax-check $$p || exit 1; done
 
 chaos-list:      ## list the fault catalog (chaos/faults/)
 	python3 chaos/run.py list
@@ -43,7 +43,17 @@ diagnose:        ## diagnose newest (or ID=INC-...) incident
 ansible-check:   ## dry-run host configuration
 	cd ansible && ansible-playbook playbooks/preflight.yml && ansible-playbook playbooks/configure-exporters.yml --check --diff
 ansible:         ## configure hosts (run twice: second run must be changed=0)
-	cd ansible && ansible-playbook playbooks/configure-exporters.yml
+	cd ansible && ansible-playbook playbooks/configure-exporters.yml $(EXTRA)
+ansible-deps:    ## install the Ansible collections
+	cd ansible && ansible-galaxy collection install -r requirements.yml
+ansible-db:      ## PostgreSQL inventory-db on the Linux host
+	cd ansible && ansible-playbook playbooks/database.yml $(EXTRA)
+ansible-ordersync: ## OrderSync scheduled task on the Windows host
+	cd ansible && ansible-playbook playbooks/ordersync.yml $(EXTRA)
+ansible-platform: ## cluster + monitoring + secrets + images + apps (Ansible version of make up)
+	cd ansible && ansible-playbook playbooks/platform.yml $(EXTRA)
+ansible-site:    ## everything: preflight, DB, exporters, OrderSync, platform
+	cd ansible && ansible-playbook playbooks/site.yml $(EXTRA)
 
 .PHONY: vms-up vms-status vms-snapshot vms-restore vms-halt vms-destroy
 vms-up:          ## create/start both lab VMs (Vagrant + VirtualBox)

@@ -1,0 +1,18 @@
+# The AIOps platform itself: cluster, monitoring stack, secrets, images, apps and platform services.
+# Runs on the control machine (group "platform") with kubectl/helm/docker.
+#   make ansible-platform                                   # the kind lab
+#   make ansible-platform EXTRA="-e platform_runtime=existing -e kube_context=ovh-prod \
+#                                -e image_registry=registry.example.com/aiops/"
+- name: AIOps platform
+  hosts: platform
+  gather_facts: false
+  roles:
+    - k8s_cluster
+    - monitoring_stack
+    - aiops_secrets
+    - aiops_images
+    - aiops_workloads
+  post_tasks:
+    - name: Next steps
+      ansible.builtin.debug:
+        msg: "Platform is up ({{ platform_runtime }}). Next: make pf, then make check"

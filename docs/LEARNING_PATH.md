@@ -21,7 +21,7 @@ The parts are ordered so each one only depends on the ones before it.
 ### Your folder
 
 ```bash
-REPO="$HOME/Documents/ChatGPT/New project 2/hybrid-aiops-lab"   # this generated repo = the reference
+REPO="$HOME/Documents/Aiops"                                     # this repo = the reference
 mkdir -p ~/aiops-learn && cd ~/aiops-learn && git init           # your own build
 ```
 
@@ -114,16 +114,17 @@ kill %2
 
 | File | How | What it is |
 |---|---|---|
-| `app/checkout/Dockerfile` | TYPE | small image, non-root user, build args for version/commit |
+| `app/checkout/Dockerfile` | TYPE | small image, non-root user |
 | `app/inventory/Dockerfile` | COPY | same pattern |
 
-**Read the code:** `USER 10001` (never run as root) · `ARG GIT_COMMIT` → `ENV` → exported as the
-`app_build_info{commit=...}` metric. That is how the running version becomes visible to monitoring (Part 12 uses it).
+**Read the code:** `USER 10001` (never run as root) · no version or commit is baked into the image: every
+image is `aiops-<name>:dev`, and `app_build_info` reports `version="dev"`. The metric still matters: graph
+discovery uses it to find the Kubernetes services. Deployments are tracked by deployment events (Part 12), not image tags.
 `--no-access-log` keeps only your structured logs.
 
 **Do:**
 ```bash
-for s in checkout inventory; do docker build -t aiops-$s:dev --build-arg GIT_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo none) app/$s; done
+for s in checkout inventory; do docker build -t aiops-$s:dev app/$s; done
 docker network create aiops
 docker run -d --name pg --network aiops -e POSTGRES_PASSWORD=lab postgres:16
 until docker exec pg pg_isready -U postgres; do sleep 1; done
@@ -362,7 +363,7 @@ Prometheus can see PostgreSQL stop. `loki.source.journal` + `loki.relabel` (unit
 `stage.static_labels { host = "linux-inventory-01" }` is the identity key again, the same value as the Prometheus scrape label.
 
 **Do (by hand on purpose; Ansible automates it in Part 10):**
-1. Install node_exporter as in `Hybrid_AIOps_Project_Realisation.md` §4.1 (download, checksum, systemd unit, `ufw allow from 192.168.56.1 to any port 9100`).
+1. Install node_exporter by hand, following the same steps as `ansible/roles/node_exporter/tasks/main.yml` (download, checksum, systemd unit, `ufw allow from 192.168.56.1 to any port 9100`).
 2. Install Alloy from the Grafana APT repository (Alloy docs → Install → Linux), then
    `scp alloy/linux.alloy labadmin@192.168.56.20:/tmp/config.alloy` and on the VM:
    `sudo mv /tmp/config.alloy /etc/alloy/config.alloy && sudo usermod -aG systemd-journal,adm alloy`, set
@@ -410,7 +411,7 @@ vagrant upload ../alloy/windows.alloy "C:/Program Files/GrafanaLabs/Alloy/config
 cd ..
 ```
 On Windows (VirtualBox GUI or `vagrant powershell`), elevated:
-1. Install windows_exporter from its MSI with the collectors and textfile dir (Realisation §5.1).
+1. Install windows_exporter from its MSI with the collectors and textfile dir (the same `msiexec` options as `ansible/roles/windows_exporter/tasks/main.yml`).
 2. `C:\lab\windows\Set-MonitoringFirewall.ps1`, then `C:\lab\windows\Register-OrderSync.ps1` (GUI, it asks for the credential).
 3. `Restart-Service Alloy`.
 
@@ -425,9 +426,9 @@ Remove the flag and watch it resolve. Then stop the `Alloy` service: which alert
 
 ---
 
-## Part 10: Automate both hosts with Ansible (3–4 h)
+## Part 10: Automate the hosts with Ansible (3–4 h)
 
-**Goal:** a freshly restored VM is fully monitored again after one playbook run; the second run reports `changed=0`.
+**Goal:** rebuild the Linux and Windows host configuration from the Vagrant baseline; a second run reports `changed=0`.
 **Learn first:** Resources → Part 10 (Jeff Geerling's Ansible 101, episodes 1–6).
 
 | File | How | What it is |
@@ -435,7 +436,11 @@ Remove the flag and watch it resolve. Then stop the `Alloy` service: which alert
 | `roles/node_exporter/{tasks,handlers,defaults}/main.yml` | TYPE | your Part 8 manual steps, as idempotent tasks |
 | `roles/alloy_linux/{tasks,handlers}/main.yml` | TYPE | APT repo, package, config template, listen args |
 | `playbooks/configure-exporters.yml` | TYPE | which roles run on which group |
-| inventory, group_vars, Windows roles, preflight, `ansible.cfg` | COPY | |
+| `playbooks/{preflight,database,ordersync,platform,site}.yml` | COPY, then trace | ordered workflow, from host checks through platform deployment |
+| `roles/postgresql_inventory/`, `roles/ordersync/` | COPY, then trace | PostgreSQL setup and the Windows scheduled job |
+| `roles/{alloy_windows,windows_exporter}/` | COPY, then trace | Windows monitoring agents |
+| `roles/{k8s_cluster,monitoring_stack,aiops_secrets,aiops_images,aiops_workloads}/` | COPY, then trace | cluster, Helm releases, secrets, images, and app deployment |
+| inventory, group_vars, `ansible.cfg`, `requirements.yml`, templates | COPY | connections, defaults, encrypted-secret example, and shared configuration |
 
 **Read the code:**
 - `get_url ... checksum: "sha256:<url>/sha256sums.txt"`: supply-chain check.
@@ -443,29 +448,63 @@ Remove the flag and watch it resolve. Then stop the `Alloy` service: which alert
 - `template` with `validate: "alloy fmt %s"`: a broken config never reaches the server.
 - `host = "{{ inventory_hostname }}"` in the Alloy template: the Ansible inventory name **becomes the monitoring identity**.
 - group_vars for Windows: `ansible_connection: winrm`, port 5986, the password from the Vault.
+- `site.yml` uses `import_playbook` to keep the run order visible: preflight → database → exporters → OrderSync → platform.
+- `platform.yml` runs locally against the `platform` inventory group. `platform_runtime=kind` creates/uses kind; `existing` uses the selected Kubernetes context and pushes images to a registry.
+- The new PostgreSQL, OrderSync, and platform roles make this more than host configuration: Ansible can also assemble the app platform, with the same inventory and Vault.
 
 **Do:**
 ```bash
-cd vagrant && vagrant snapshot restore linux-inventory-01 base-db --no-provision && cd ..   # back to "PostgreSQL only"
-cd ansible
-ansible-galaxy collection install -r requirements.yml
-cp inventories/lab/group_vars/all/vault.yml.example inventories/lab/group_vars/all/vault.yml   # put LAB_WIN_ADMIN_PASSWORD in it
-umask 077; echo 'my-vault-pass' > ~/.ansible/aiops-lab.vault-pass
+make vms-restore                         # restore the baseline snapshot from Part 3
+make ansible-deps                        # install the collections listed in requirements.yml
+cp ansible/inventories/lab/group_vars/all/vault.yml.example \
+   ansible/inventories/lab/group_vars/all/vault.yml
+$EDITOR ansible/inventories/lab/group_vars/all/vault.yml  # use the passwords from vagrant/lab.env
+mkdir -p ~/.ansible && chmod 700 ~/.ansible
+umask 077; $EDITOR ~/.ansible/aiops-lab.vault-pass        # enter a new Vault passphrase
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/aiops-lab.vault-pass
-ansible-vault encrypt inventories/lab/group_vars/all/vault.yml
-ansible-playbook playbooks/preflight.yml
-ansible-playbook playbooks/configure-exporters.yml --limit linux_hosts --check --diff
-ansible-playbook playbooks/configure-exporters.yml --limit linux_hosts      # changed > 0
-ansible-playbook playbooks/configure-exporters.yml --limit linux_hosts      # changed = 0
+ansible-vault encrypt ansible/inventories/lab/group_vars/all/vault.yml
+make ansible-check
+make ansible EXTRA="--limit linux_hosts"                  # changed > 0
+make ansible EXTRA="--limit linux_hosts"                  # changed = 0
 ```
-Then do the same for `windows_hosts`. Restore `base-win` first if you want the full proof, and fill in `windows_exporter_sha256`.
+Repeat the two `make ansible` runs with `--limit windows_hosts`. Before that, fill in `windows_exporter_sha256` in the example variables with the checksum for the pinned exporter release. `make ansible-check` runs the preflight and a check-mode exporter pass; check mode is a preview, not proof of idempotency.
 
 **Break it:** Replace one module with `ansible.builtin.shell: curl ... | tar ...` and run twice: it is "changed" every time.
 That's why modules beat shell. Put a typo in `config.alloy.j2` and see `validate` stop it.
 
-**Check yourself:** What is idempotency, and how do you prove it? Handlers vs tasks? Why encrypt only the vault file?
+**Check yourself:** What is idempotency, and how do you prove it? Handlers vs tasks? Why encrypt only the vault file? Which playbook runs locally, and why must the database exist before the apps start?
 
 **Done when:** restore snapshot → one playbook run → host back in Prometheus and Loki with the same labels.
+
+### Capstone after Part 14: deploy the full lab with Ansible
+
+The platform playbook consumes files built in later parts (Kubernetes manifests, monitoring rules,
+apps, and graph-discovery assets), so run the full site only after those parts are complete.
+`ansible/README.md` documents the individual playbooks and the `existing`-cluster option.
+
+```bash
+# Start from the Vagrant baseline and create the encrypted vault as above.
+make ansible-deps
+make ansible-site
+make ansible-site                       # second run should report changed=0
+make pf
+make check
+```
+
+`ansible-site` imports the playbooks in dependency order: preflight (including WinRM and Loki
+checks), PostgreSQL, exporters and Alloy, the Windows OrderSync task, then the platform (kind,
+Helm stack, secrets, images, workloads, and graph discovery). To target an already-existing
+cluster instead of kind:
+
+```bash
+docker login registry.example.com
+make ansible-platform EXTRA="-e platform_runtime=existing -e kube_context=my-cluster \
+                             -e image_registry=registry.example.com/aiops/"
+```
+
+In `existing` mode Ansible does not create the cluster; it uses the selected context and pushes
+images to the registry. Never put real passwords or API keys in the example vault or ordinary
+group variables; keep them in the encrypted `vault.yml`.
 
 ---
 
@@ -512,7 +551,7 @@ Run `impact.cypher` with `:param origin => 'linux-inventory-01'`, then with `'or
 
 **Check yourself:** Why use a graph instead of a table? What happens to impact results when the graph is out of date?
 
-**Done when:** the impact query returns the table from Realisation §6.4.
+**Done when:** the impact query for `inventory-db` returns `affected_services` = inventory and checkout, `business_flows` = order-placement, and `dependency_hosts` = linux-inventory-01.
 
 ---
 
@@ -616,7 +655,7 @@ kubectl -n aiops-platform port-forward svc/assistant 8082 &
 |---|---|---|
 | `Makefile`, `scripts/{up,down,create-secrets,build-and-load,port-forward,check-lab}.sh` | COPY | automation around what you did by hand |
 | `chaos/run.py`, `chaos/faults/*.yaml`, `chaos/README.md` | COPY | fault catalog + runner (TYPE one fault yourself) |
-| `deploy/platform/40-networkpolicy.yaml`, `.github/workflows/ci.yml`, `.gitignore` | COPY | |
+| `deploy/platform/40-networkpolicy.yaml`, `.gitignore` | COPY | |
 
 **Read the code:** `up.sh` is Parts 4–13 in the right order; compare it with your notes. `check-lab.sh` = the acceptance
 criteria as code. `chaos/faults/` = the failure catalogue; `chaos/run.py` injects, measures and reverts.
@@ -641,8 +680,8 @@ Fill in `docs/demo-results.md` and `docs/assistant-eval.md` (copied in Part 15) 
 | `docs/*.md`, `docs/diagrams/*`, `README.md` | COPY, then **rewrite in your words** | decisions, targets, alerts, runbook, security, limitations, diagram |
 
 **Do:** Update `docs/diagrams/architecture.excalidraw` (open at excalidraw.com) to match what *you* built. Replace
-`docs/sample-incident.md` with your best real report. Go through `Hybrid_AIOps_Interview_Guide.md` and answer each question
-using your `docs/notes.md`: real timings, real failures, real fixes. Record the 10-minute demo (Realisation §10.9).
+`docs/sample-incident.md` with your best real report. Go through the expected questions in `docs/PROJECT_GUIDE.md` (each step, and §10) and answer them
+using your `docs/notes.md`: real timings, real failures, real fixes. Record a 10-minute demo: architecture (2 min), live `pg-down` from injection to report (6 min), results table (2 min).
 
 **Done when:** you can give the demo and answer "why did you do it this way?" for every box on the diagram.
 
@@ -672,6 +711,6 @@ using your `docs/notes.md`: real timings, real failures, real fixes. Record the 
 
 1. Read the error message fully; most errors name the file and the field.
 2. Compare your file with the reference: `diff -u _reference/part-NN/<path> <path>`.
-3. Check the matching section of `Hybrid_AIOps_Project_Realisation.md` and its Appendix A (troubleshooting).
+3. Check the matching step in `docs/PROJECT_GUIDE.md` and the alert's entry in `docs/runbook.md`.
 4. Look at the component's own logs: `kubectl logs`, `journalctl -u <unit>`, Windows Event Viewer, Alloy UI on `:12345`.
 5. Write down what you tried in `docs/notes.md`. That record is useful later too.

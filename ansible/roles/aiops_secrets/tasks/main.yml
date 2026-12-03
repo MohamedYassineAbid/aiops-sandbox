@@ -1,0 +1,45 @@
+# Secrets go to kubectl on stdin, never on the command line or to disk.
+- name: Namespaces (same files as the manifests, so labels never flap)
+  ansible.builtin.command: >-
+    {{ kubectl }} apply -f {{ repo_root }}/deploy/kubernetes/00-namespace.yaml
+    -f {{ repo_root }}/deploy/platform/00-namespace.yaml
+  register: ns
+  changed_when: ns.stdout is search('created|configured')
+
+- name: Existing webhook secret (kept when the vault leaves it empty)
+  ansible.builtin.command: >-
+    {{ kubectl }} -n aiops-platform get secret incident-service
+    -o jsonpath={.data.GITHUB_WEBHOOK_SECRET}
+  register: existing_webhook
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  no_log: true
+
+- name: Choose webhook secret
+  ansible.builtin.set_fact:
+    aiops_webhook_secret: >-
+      {{ vault_github_webhook_secret
+         or (existing_webhook.stdout | b64decode if existing_webhook.rc == 0 and existing_webhook.stdout else '')
+         or lookup('ansible.builtin.password', '/dev/null', chars=['hexdigits'], length=64) }}
+    aiops_webhook_generated: "{{ not vault_github_webhook_secret and not (existing_webhook.rc == 0 and existing_webhook.stdout) }}"
+  no_log: true
+
+- name: Apply secrets
+  ansible.builtin.command:
+    cmd: "{{ kubectl }} apply -f -"
+    stdin: "{{ lookup('ansible.builtin.template', 'secrets.yaml.j2') }}"
+  register: secrets_apply
+  changed_when: secrets_apply.stdout is search('created|configured')
+  no_log: true
+
+- name: Remove the LLM secret when no key is configured (reports become 'degraded')
+  ansible.builtin.command: "{{ kubectl }} -n aiops-platform delete secret assistant-llm --ignore-not-found"
+  register: llm_del
+  changed_when: llm_del.stdout is search('deleted')
+  when: not vault_llm_api_key
+
+- name: Show the generated webhook secret once
+  ansible.builtin.debug:
+    msg: "Generated GitHub webhook secret, paste it into the repository webhook: {{ aiops_webhook_secret }}"
+  when: aiops_webhook_generated | bool

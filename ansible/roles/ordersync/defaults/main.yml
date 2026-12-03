@@ -1,0 +1,5 @@
+ordersync_dir: 'C:\OrderSync'
+ordersync_user: svc-ordersync          # created by vagrant/provision/windows.ps1 (not an admin)
+ordersync_password: "{{ vault_ordersync_password }}"
+ordersync_interval: PT5M               # ISO 8601; OrderSyncStale fires after 15 min without success
+ordersync_textfile_dir: "{{ windows_exporter_textfile_dir }}"

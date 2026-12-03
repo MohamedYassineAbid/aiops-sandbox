@@ -1,0 +1,55 @@
+# Replaces the manual windows/Register-OrderSync.ps1 step.
+# Note: running this re-enables the task, which is also how win-ordersync-disabled is remediated.
+- name: Job and textfile directories
+  ansible.windows.win_file:
+    path: "{{ item }}"
+    state: directory
+  loop: ["{{ ordersync_dir }}", "{{ ordersync_textfile_dir }}"]
+
+- name: Job script
+  ansible.windows.win_copy:
+    src: "{{ playbook_dir }}/../../windows/Invoke-OrderSync.ps1"
+    dest: '{{ ordersync_dir }}\Invoke-OrderSync.ps1'
+
+- name: Event log source
+  ansible.windows.win_eventlog:
+    name: Application
+    sources: [OrderSync]
+    state: present
+
+- name: Job account may write only its own folders
+  ansible.windows.win_acl:
+    path: "{{ item }}"
+    user: "{{ ordersync_user }}"
+    rights: Modify
+    type: allow
+    inherit: ContainerInherit, ObjectInherit
+    propagation: None
+    state: present
+  loop: ["{{ ordersync_dir }}", "{{ ordersync_textfile_dir }}"]
+
+- name: Scheduled task, every {{ ordersync_interval }}
+  community.windows.win_scheduled_task:
+    name: OrderSync
+    description: Order synchronisation job (aiops-lab, managed by Ansible)
+    actions:
+      - path: powershell.exe
+        arguments: '-NoProfile -ExecutionPolicy Bypass -File {{ ordersync_dir }}\Invoke-OrderSync.ps1'
+    triggers:
+      - type: time                      # "once" in the past + repetition = forever, survives reboots
+        start_boundary: "2026-01-01T00:00:00"
+        repetition:
+          interval: "{{ ordersync_interval }}"
+    username: "{{ ordersync_user }}"
+    password: "{{ ordersync_password }}"
+    logon_type: password
+    run_level: limited
+    update_password: false        # avoid "changed" on every run; set true to rotate
+    enabled: true
+    state: present
+  no_log: true
+  register: ordersync_task
+
+- name: First run right after (re)registration
+  ansible.windows.win_shell: Start-ScheduledTask -TaskName OrderSync
+  when: ordersync_task is changed
