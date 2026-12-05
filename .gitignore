@@ -16,10 +16,6 @@ _reference/
 
 # Personal notes and runtime output
 INTERVIEW_QA.md
-docs/REMAINING_STEPS.md
-docs/incidents/INC-*
-docs/wiki/.doc-meta.json
 
-# Report build output (rebuild with docs/report/build.sh and diagrams/src/render.sh)
-docs/report/main.pdf
-docs/report/figures/diagrams/src/out/
+# Documentation is kept locally, not in the repo
+docs/
