@@ -1,5 +1,5 @@
 """Fixture packets for the scenarios. Replace with recorded evidence from your lab
-(scripts/diagnose.sh saves each run as docs/incidents/<id>.json) once the scenarios run end to end."""
+(scripts/diagnose.sh saves each run as incidents/<id>.json) once the scenarios run end to end."""
 import pytest
 
 from diag import graph as G

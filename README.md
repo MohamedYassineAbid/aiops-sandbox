@@ -1,4 +1,4 @@
-# Hybrid AIOps Lab
+# AIOps Sandbox
 
 A small but complete AIOps platform for a mixed estate: **Kubernetes workloads, a Linux server and a
 Windows server**. It detects real faults, links related signals through a dependency graph, writes an
@@ -10,8 +10,6 @@ from outside, timed and scored.
  Prometheus  alert      Neo4j graph   LangGraph    advice    chaos results,
  Loki, Alloy rules      + deploys     + LLM        only      runbooks
 ```
-
-![Architecture](docs/diagrams/architecture.png)
 
 ---
 
@@ -173,8 +171,7 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 | `incident-service/` | Alert receiver, GitHub webhook, deployment correlation (+ tests) |
 | `assistant/` | LangGraph diagnosis, label-driven evidence plans, citation guard, fallback (+ tests) |
 | `chaos/` | Fault catalog (`faults/*.yaml`), runner, results (`results/runs.csv`) |
-| `scripts/` | `up`, `down`, secrets, build, graph discovery, port-forward, diagnose, checks |
-| `docs/` | Learning path, decisions, alerts, runbook, security, limitations, results |
+| `scripts/` | `up`, `down`, secrets, build, graph discovery, port-forward, diagnose, checks, vault sync |
 
 ---
 
@@ -190,7 +187,7 @@ with `make up`. Both start the same way (6.2) and end the same way (6.5).
 |---|---|
 | Docker, kind, kubectl, Helm | Recent versions; kind node image is set in `deploy/kind/kind-config.yaml` |
 | Vagrant + VirtualBox | For the two lab VMs |
-| Python 3.12+ | Tests, chaos runner, docs server |
+| Python 3.12+ | Tests, chaos runner |
 | Ansible (path A only) | `ansible-core` 2.16+ |
 | RAM | Linux VM 2 GB + Windows VM 4 GB + kind stack about 5 GB: **16 GB recommended**, about 8 GB works without the Windows VM (`LAB_WINDOWS_AUTOSTART=false`) |
 | Disk | About 30 GB (the Windows box alone is about 10 GB) |
@@ -198,7 +195,8 @@ with `make up`. Both start the same way (6.2) and end the same way (6.5).
 ### 6.2 Common start (both paths)
 
 ```bash
-cd ~/Documents/Aiops
+git clone https://github.com/MohamedYassineAbid/aiops-sandbox.git
+cd aiops-sandbox
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r incident-service/requirements-dev.txt -r assistant/requirements-dev.txt
 make test                       # unit tests, no cluster needed
@@ -217,7 +215,8 @@ Output: `make vms-status` shows both VMs running; `psql -h 192.168.56.20 -U inve
 make ansible-deps               # Ansible collections, once
 
 cp ansible/inventories/lab/group_vars/all/vault.yml.example ansible/inventories/lab/group_vars/all/vault.yml
-$EDITOR ansible/inventories/lab/group_vars/all/vault.yml     # same passwords as vagrant/lab.env
+$EDITOR ansible/inventories/lab/group_vars/all/vault.yml     # Neo4j, webhook secret, LLM key
+make vault-sync                # copies the VM passwords from vagrant/lab.env into vault.yml
 mkdir -p ~/.ansible && (umask 077; $EDITOR ~/.ansible/aiops-lab.vault-pass)   # a vault passphrase
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/aiops-lab.vault-pass
 ansible-vault encrypt ansible/inventories/lab/group_vars/all/vault.yml
@@ -236,9 +235,9 @@ graph discovery). Each one can also run alone: `make ansible-db`, `make ansible`
 ### 6.4 Path B: without Ansible
 
 1. **Linux host by hand:** install node_exporter and Alloy on `linux-inventory-01` and open their ports
-   to 192.168.56.1 only ([`docs/LEARNING_PATH.md`](docs/LEARNING_PATH.md), Part 8; config in `alloy/linux.alloy`).
+   to 192.168.56.1 only (config in `alloy/linux.alloy`).
 2. **Windows host by hand:** install windows_exporter, run `windows/Set-MonitoringFirewall.ps1` and
-   `windows/Register-OrderSync.ps1`, copy `alloy/windows.alloy` (LEARNING_PATH Part 9).
+   `windows/Register-OrderSync.ps1`, copy `alloy/windows.alloy`.
    Alloy itself is already installed by Vagrant (`LAB_INSTALL_ALLOY=true`).
 3. **Platform:**
 
@@ -259,7 +258,7 @@ make graph         # rediscover the dependency graph now (prints drift)
 make chaos-list    # the fault catalog
 make chaos F=pg-down          # inject → detect → diagnose → revert → resolve, one CSV row
 make chaos-all TAG=database   # a whole family of faults, then a results table
-make diagnose      # assistant report for the newest incident
+make diagnose      # assistant report for the newest incident, saved in incidents/
 ```
 
 Stop and restart:
@@ -271,8 +270,8 @@ docker start aiops-lab-control-plane   # after a reboot, if you kept the cluster
 ```
 
 Images are always `aiops-<name>:dev` (no commit or version). A rebuild (`make build`, or the Ansible
-platform playbook) restarts only the Deployments whose image changed. To start over completely, see
-[`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) §12.
+platform playbook) restarts only the Deployments whose image changed. To start over completely:
+`make down`, then `make vms-restore` (back to the `baseline` snapshot), then run 6.3 or 6.4 again.
 
 ## 7. The fault catalog
 
@@ -290,21 +289,18 @@ How to add one: [`chaos/README.md`](chaos/README.md).
 
 ## 8. Documentation
 
-Read everything in the browser: `python3 docs/serve.py`, then open http://localhost:8765. It shows
-this README first, plus all the docs below, with working links and diagrams.
+Each part has its own README:
 
 | Doc | Read it for |
 |---|---|
-| [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) | **Start here:** the whole project explained, every tech choice compared, all steps with outputs and expected questions |
-| [`docs/LEARNING_PATH.md`](docs/LEARNING_PATH.md) | Rebuilding the lab part by part (15 parts), with exercises |
-| [`docs/LEARNING_RESOURCES.md`](docs/LEARNING_RESOURCES.md) | Docs, courses and videos per topic |
-| [`docs/decisions.md`](docs/decisions.md) | Why the architecture is the way it is |
-| [`docs/alerts.md`](docs/alerts.md), [`docs/runbook.md`](docs/runbook.md) | What each alert means and what to check |
-| [`docs/security.md`](docs/security.md), [`docs/limitations.md`](docs/limitations.md) | Lab compromises and what production would change |
+| [`ansible/README.md`](ansible/README.md) | Playbooks, roles, inventory, vault and how to run each step |
+| [`vagrant/README.md`](vagrant/README.md) | The two lab VMs, `lab.env`, snapshots |
+| [`chaos/README.md`](chaos/README.md) | The fault catalog, the runner and how to add a fault |
+| [`graph/README.md`](graph/README.md) | Graph discovery, the catalog and the impact query |
 
 ## 9. Limitations and roadmap
 
-Current limits (details in `docs/limitations.md`): single-node kind and single replicas, SQLite
+Current limits: single-node kind and single replicas, SQLite
 incident store, no traces, keyword-based root-cause scoring, ownership still declared in a catalog.
 
 Next phases, each with a number to show in `chaos/results/`:

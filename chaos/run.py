@@ -13,7 +13,7 @@ One `run`:
   3. poll Prometheus ALERTS until an expected alert fires          -> time to detect (TTD)
   4. find the incident in incident-service and run the assistant   -> diagnosis check
   5. revert, cancel the auto-revert, wait until the alerts resolve  -> time to resolve (TTR)
-  6. append a row to chaos/results/runs.csv and save the run JSON (+ report in docs/incidents/)
+  6. append a row to chaos/results/runs.csv and save the run JSON (+ report in incidents/)
 
 Faults run on hosts through Ansible ad-hoc (ansible/ inventory) or locally (kubectl) for `local`.
 Needs `make pf` running (Prometheus :9090, incident-service :8081, assistant :8082).
@@ -243,7 +243,7 @@ def check_report(f: dict, result: dict) -> list[str]:
 
 def diagnose(inc_id: str) -> dict:
     res = http_json(f"{ASSIST}/diagnose", {"incident_id": inc_id}, timeout=180)
-    out = ROOT / "docs" / "incidents"
+    out = ROOT / "incidents"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{inc_id}.json").write_text(json.dumps(res, indent=2))
     (out / f"{inc_id}.md").write_text(res["markdown"])

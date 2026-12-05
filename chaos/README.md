@@ -22,7 +22,7 @@ python3 chaos/run.py run pg-down --dry-run   # print the commands only
    fault still undoes itself after `safety.auto_revert_after`.
 3. Polls Prometheus `ALERTS` until an expected alert fires → **TTD** (time to detect).
 4. Finds the incident in incident-service and runs the assistant. Saves the report to
-   `docs/incidents/` and checks it: root cause in the top-3 hypotheses, required report status,
+   `incidents/` and checks it: root cause in the top-3 hypotheses, required report status,
    forbidden text (prompt-injection test).
 5. Reverts, cancels the auto-revert, waits until the alerts resolve → **TTR** (time to resolve).
 6. Appends a row to `results/runs.csv` and writes `results/<time>-<fault>.json`.
