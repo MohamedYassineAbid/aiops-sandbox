@@ -323,7 +323,7 @@ def record_deploy(service: str) -> None:
         sha = "0" * 40     # no commits yet; the deploy is still recorded and correlated by time
         log("  note: no git commit, recording deployment with a zero SHA")
     res = http_json(f"{INC}/events/deployments", {
-        "repository": "local/hybrid-aiops-lab", "service": service, "environment": "lab",
+        "repository": "local/aiops-sandbox", "service": service, "environment": "lab",
         "commit_sha": sha, "status": "success", "occurred_at": iso(now())})
     log(f"  recorded deployment of {service}: {res}")
 

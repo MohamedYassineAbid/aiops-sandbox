@@ -45,7 +45,7 @@ spec:
             - { name: DEPLOY_LOOKBACK_HOURS, value: "2" }
             - { name: EXPECTED_HOSTS, value: '["linux-inventory-01","win-integration-01"]' }
             # Map your GitHub repository to the service it deploys:
-            - { name: REPO_SERVICE_MAP, value: '{"CHANGE-ME/hybrid-aiops-lab":"checkout"}' }
+            - { name: REPO_SERVICE_MAP, value: '{"CHANGE-ME/aiops-sandbox":"checkout"}' }
           readinessProbe:
             httpGet: { path: /health, port: http }
           volumeMounts:

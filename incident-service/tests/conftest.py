@@ -7,7 +7,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-secret")
     monkeypatch.setenv("ALLOW_SIMULATED", "true")
-    monkeypatch.setenv("REPO_SERVICE_MAP", '{"you/hybrid-aiops-lab": "checkout"}')
+    monkeypatch.setenv("REPO_SERVICE_MAP", '{"you/aiops-sandbox": "checkout"}')
     from app import correlate, main
 
     def fake_impact(origin):

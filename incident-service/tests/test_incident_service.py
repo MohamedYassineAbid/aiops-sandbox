@@ -14,7 +14,7 @@ def gh_payload(sha=SHA, created="2026-11-26T13:58:00Z", service="checkout"):
     return {
         "deployment": {"sha": sha, "environment": "lab", "payload": {"service": service}},
         "deployment_status": {"state": "success", "created_at": created},
-        "repository": {"full_name": "you/hybrid-aiops-lab"},
+        "repository": {"full_name": "you/aiops-sandbox"},
     }
 
 
@@ -68,7 +68,7 @@ def test_github_payload_as_string(client):
 
 # ---- simulated events ----
 def sim(client, **over):
-    ev = {"repository": "you/hybrid-aiops-lab", "service": "checkout", "environment": "lab",
+    ev = {"repository": "you/aiops-sandbox", "service": "checkout", "environment": "lab",
           "commit_sha": SHA, "status": "success", "occurred_at": "2026-11-26T13:58:00Z", **over}
     return client.post("/events/deployments", json=ev)
 
