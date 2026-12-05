@@ -15,12 +15,18 @@ also be run alone, and a second run should report `changed=0`.
 
 ```bash
 make ansible-deps
-cp inventories/lab/group_vars/all/vault.yml.example inventories/lab/group_vars/all/vault.yml
-$EDITOR inventories/lab/group_vars/all/vault.yml   # same passwords as vagrant/lab.env
+make vault-sync                                    # creates vault.yml, copies the VM passwords from vagrant/lab.env
+$EDITOR inventories/lab/group_vars/all/vault.yml   # set vault_neo4j_password (and optional keys)
 ansible-vault encrypt inventories/lab/group_vars/all/vault.yml
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/aiops-lab.vault-pass
 make ansible-site
 ```
+
+`vagrant/lab.env` is the only place to set the Windows and DB passwords. Every `make ansible*`
+target runs `vault-sync` first, so `vault_windows_admin_password`, `vault_ordersync_password` and
+`vault_db_password` always match what the VMs were provisioned with (an encrypted vault.yml is
+decrypted, updated and re-encrypted). After changing a password in lab.env, re-run
+`vagrant provision` for that VM, then any `make ansible*` target.
 
 ## Another cluster (ADR D9)
 

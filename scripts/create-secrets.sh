@@ -19,8 +19,10 @@ WH=$(ask "GitHub webhook secret (Enter = generate one)")
 apply_secret incident-service -n aiops-platform \
   --from-literal=NEO4J_PASSWORD="$NEO_PW" --from-literal=GITHUB_WEBHOOK_SECRET="$WH"
 
-KEY=$(ask "LLM provider API key, e.g. ANTHROPIC_API_KEY (Enter = skip, reports will be 'degraded')")
+# Env var name must match DIAG_MODEL's provider in deploy/platform/30-assistant.yaml (groq:... -> GROQ_API_KEY)
+LLM_KEY_ENV=${LLM_KEY_ENV:-GROQ_API_KEY}
+KEY=$(ask "LLM API key for $LLM_KEY_ENV (Enter = skip, reports will be 'degraded')")
 if [ -n "$KEY" ]; then
-  apply_secret assistant-llm -n aiops-platform --from-literal=ANTHROPIC_API_KEY="$KEY"
+  apply_secret assistant-llm -n aiops-platform --from-literal="$LLM_KEY_ENV"="$KEY"
 fi
 echo "Secrets created."

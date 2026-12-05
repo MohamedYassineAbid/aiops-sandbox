@@ -1,4 +1,4 @@
-.PHONY: help up down secrets build graph pf check test lint chaos-list chaos chaos-all chaos-inject chaos-revert diagnose ansible-check ansible ansible-deps ansible-db ansible-ordersync ansible-platform ansible-site
+.PHONY: help up down secrets build graph pf check test lint chaos-list chaos chaos-all chaos-inject chaos-revert diagnose vault-sync ansible-check ansible ansible-deps ansible-db ansible-ordersync ansible-platform ansible-site
 
 help:            ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -40,19 +40,21 @@ chaos-revert:    ## revert now:  make chaos-revert F=pg-down
 diagnose:        ## diagnose newest (or ID=INC-...) incident
 	./scripts/diagnose.sh $(ID)
 
-ansible-check:   ## dry-run host configuration
+vault-sync:      ## copy VM passwords from vagrant/lab.env into Ansible's vault.yml (auto before ansible-*)
+	./scripts/sync-vault.py
+ansible-check: vault-sync ## dry-run host configuration
 	cd ansible && ansible-playbook playbooks/preflight.yml && ansible-playbook playbooks/configure-exporters.yml --check --diff
-ansible:         ## configure hosts (run twice: second run must be changed=0)
+ansible: vault-sync ## configure hosts (run twice: second run must be changed=0)
 	cd ansible && ansible-playbook playbooks/configure-exporters.yml $(EXTRA)
 ansible-deps:    ## install the Ansible collections
 	cd ansible && ansible-galaxy collection install -r requirements.yml
-ansible-db:      ## PostgreSQL inventory-db on the Linux host
+ansible-db: vault-sync ## PostgreSQL inventory-db on the Linux host
 	cd ansible && ansible-playbook playbooks/database.yml $(EXTRA)
-ansible-ordersync: ## OrderSync scheduled task on the Windows host
+ansible-ordersync: vault-sync ## OrderSync scheduled task on the Windows host
 	cd ansible && ansible-playbook playbooks/ordersync.yml $(EXTRA)
-ansible-platform: ## cluster + monitoring + secrets + images + apps (Ansible version of make up)
+ansible-platform: vault-sync ## cluster + monitoring + secrets + images + apps (Ansible version of make up)
 	cd ansible && ansible-playbook playbooks/platform.yml $(EXTRA)
-ansible-site:    ## everything: preflight, DB, exporters, OrderSync, platform
+ansible-site: vault-sync ## everything: preflight, DB, exporters, OrderSync, platform
 	cd ansible && ansible-playbook playbooks/site.yml $(EXTRA)
 
 .PHONY: vms-up vms-status vms-snapshot vms-restore vms-halt vms-destroy

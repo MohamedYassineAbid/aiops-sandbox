@@ -1,4 +1,5 @@
-# Secret assistant-llm (ANTHROPIC_API_KEY or your provider's key) is created by scripts/create-secrets.sh.
+# Secret assistant-llm holds the provider key named after DIAG_MODEL's provider (GROQ_API_KEY for groq:...,
+# ANTHROPIC_API_KEY for anthropic:...). Created by the aiops_secrets Ansible role or scripts/create-secrets.sh.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,7 +24,7 @@ spec:
           ports:
             - { name: http, containerPort: 8082 }
           env:
-            - { name: DIAG_MODEL, value: "anthropic:claude-sonnet-5-5" }
+            - { name: DIAG_MODEL, value: "groq:openai/gpt-oss-120b" }
             - { name: PROM_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090" }
             - { name: LOKI_URL, value: "http://loki-gateway.monitoring.svc" }
             - { name: INCIDENT_URL, value: "http://incident-service.aiops-platform.svc:8081" }

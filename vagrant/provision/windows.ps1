@@ -10,6 +10,20 @@ Write-Host "==> Network profiles -> Private (firewall rules target Private/Domai
 Get-NetConnectionProfile | Where-Object NetworkCategory -ne "DomainAuthenticated" |
   Set-NetConnectionProfile -NetworkCategory Private
 
+# Windows complexity rule: a password may not contain the account name, nor any part of it
+# (split on - _ . , space, # and tab) that is 3+ characters long. Fail early with a clear message.
+function Assert-LabPassword([string]$Name, [string]$Password, [string]$EnvVar) {
+  if ($Password.Length -lt 8) { throw "$EnvVar must be at least 8 characters (vagrant/lab.env)" }
+  $classes = @('[A-Z]', '[a-z]', '[0-9]', '[^A-Za-z0-9]') | Where-Object { $Password -cmatch $_ }
+  if ($classes.Count -lt 3) { throw "$EnvVar needs 3 of: uppercase, lowercase, digit, symbol (vagrant/lab.env)" }
+  $parts = @($Name) + ($Name -split '[-_.,\s#]') | Where-Object { $_.Length -ge 3 } | Select-Object -Unique
+  foreach ($p in $parts) {
+    if ($Password.ToLower().Contains($p.ToLower())) {
+      throw "$EnvVar contains '$p' (part of the account name '$Name'); Windows rejects that - pick another password in vagrant/lab.env"
+    }
+  }
+}
+
 function Set-LabUser([string]$Name, [string]$Password, [bool]$Admin) {
   $sec = ConvertTo-SecureString $Password -AsPlainText -Force
   if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) {
@@ -40,6 +54,8 @@ function Grant-BatchLogon([string]$User) {
 }
 
 Write-Host "==> Accounts: labadmin (admin, for Ansible), svc-ordersync (task account, not admin)"
+Assert-LabPassword "labadmin" $env:LAB_WIN_ADMIN_PASSWORD "LAB_WIN_ADMIN_PASSWORD"
+Assert-LabPassword "svc-ordersync" $env:LAB_ORDERSYNC_PASSWORD "LAB_ORDERSYNC_PASSWORD"
 Set-LabUser -Name "labadmin" -Password $env:LAB_WIN_ADMIN_PASSWORD -Admin $true
 Set-LabUser -Name "svc-ordersync" -Password $env:LAB_ORDERSYNC_PASSWORD -Admin $false
 Grant-BatchLogon "svc-ordersync"

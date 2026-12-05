@@ -1,4 +1,5 @@
 import json
+import os
 
 SYSTEM_PROMPT = """You are an incident diagnosis assistant for an operations team.
 You receive an incident packet: the alert, evidence items with IDs, and known gaps.
@@ -23,11 +24,69 @@ Rules:
 INCIDENT_FIELDS = ("id", "alertname", "service", "host", "severity", "status", "starts_at", "ends_at")
 
 
+# Budget for the user message. Groq's on-demand tier allows 8000 tokens per minute for
+# openai/gpt-oss-120b, counting the prompt AND max_tokens, so the packet must stay small.
+PACKET_MAX_CHARS = int(os.getenv("DIAG_PACKET_MAX_CHARS", "9000"))
+LOG_LINES = int(os.getenv("DIAG_LOG_LINES", "8"))          # per log evidence item, after dedup
+LOG_LINE_CHARS = 200
+POINTS = 8                                                  # sampled values per metric series
+_NOISE_LABELS = {"__name__", "environment", "site", "os", "role", "namespace", "instance"}
+
+
+def _num(v) -> str:
+    try:
+        return f"{float(v):.3g}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _compact_metric(data) -> list:
+    out = []
+    for s in data or []:
+        labels = {k: v for k, v in (s.get("labels") or {}).items() if k not in _NOISE_LABELS}
+        pts = s.get("points") or []
+        pts = pts[:: max(1, len(pts) // POINTS)][:POINTS]
+        out.append({"labels": labels, "values": [_num(v) for _, v in pts]})
+    return out
+
+
+def _compact_logs(data, n: int, width: int) -> list:
+    seen, out = {}, []
+    for item in reversed(data or []):                      # newest first
+        line = str(item.get("line", ""))[:width]
+        if line in seen:
+            seen[line]["count"] += 1
+            continue
+        if len(out) >= n:
+            continue
+        entry = {"line": line, "count": 1,
+                 **{k: v for k, v in (item.get("labels") or {}).items() if v}}
+        seen[line] = entry
+        out.append(entry)
+    return out
+
+
+def _items(evidence, n_logs: int, width: int) -> list:
+    items = []
+    for e in evidence:
+        it = {"id": e.id, "kind": e.kind, "query": e.query, "summary": e.summary}
+        if e.kind == "metric":
+            it["series"] = _compact_metric(e.data)
+        elif e.kind == "log":
+            it["lines"] = _compact_logs(e.data, n_logs, width)
+        items.append(it)
+    return items
+
+
 def render_packet(incident: dict, evidence, gaps) -> str:
-    items = [{"id": e.id, "kind": e.kind, "source": e.source, "query": e.query,
-              "summary": e.summary, "data": e.data} for e in evidence]
     inc = {k: incident.get(k) for k in INCIDENT_FIELDS}
-    return (f"<incident>\n{json.dumps(inc, indent=1)}\n</incident>\n"
-            f"<evidence>\n{json.dumps(items, indent=1, default=str)}\n</evidence>\n"
-            f"<known_gaps>\n{json.dumps(gaps, indent=1)}\n</known_gaps>\n"
+    n, width = LOG_LINES, LOG_LINE_CHARS
+    while True:
+        ev = json.dumps(_items(evidence, n, width), separators=(",", ":"), default=str)
+        if len(ev) <= PACKET_MAX_CHARS or (n <= 2 and width <= 120):
+            break
+        n, width = max(2, n - 2), max(120, width - 40)     # shrink logs first; metrics are small
+    return (f"<incident>\n{json.dumps(inc, separators=(',', ':'), default=str)}\n</incident>\n"
+            f"<evidence>\n{ev}\n</evidence>\n"
+            f"<known_gaps>\n{json.dumps(gaps, separators=(',', ':'))}\n</known_gaps>\n"
             "Produce the DiagnosisReport.")

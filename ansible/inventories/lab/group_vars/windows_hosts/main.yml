@@ -7,7 +7,7 @@ ansible_winrm_transport: ntlm                  # lab; prefer kerberos/certificat
 ansible_winrm_server_cert_validation: ignore   # lab self-signed cert ONLY (docs/limitations.md)
 windows_exporter_version: "0.30.0"
 # Paste the SHA256 of the MSI from the release page:
-windows_exporter_sha256: "CHANGE-ME"
+windows_exporter_sha256: "21290ed6eeef383483ba8c20bb1ebb61a843d80120ea9dfae67b28a614fe7f24"   # v0.30.0 amd64.msi, from the release sha256sums.txt
 windows_exporter_collectors: "cpu,memory,logical_disk,net,os,service,system,textfile"
 windows_exporter_textfile_dir: 'C:\ProgramData\windows_exporter\textfile'
 alloy_listen: "{{ ansible_host }}:12345"

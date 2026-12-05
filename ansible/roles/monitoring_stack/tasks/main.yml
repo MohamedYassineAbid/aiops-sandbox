@@ -1,4 +1,4 @@
-- name: Helm repositories
+h- name: Helm repositories
   kubernetes.core.helm_repository:
     name: "{{ item.name }}"
     repo_url: "{{ item.url }}"
@@ -13,14 +13,14 @@
     chart_version: "{{ item.version or omit }}"
     release_namespace: monitoring
     create_namespace: true
-    values_files: ["{{ repo_root }}/deploy/monitoring/{{ item.values }}"]
+    values_files: ["{{ repo_root }}/deploy/monitoring/{{ item.values_file }}"]
     kube_context: "{{ kube_context or omit }}"
     update_repo_cache: false
     wait: true
-    wait_timeout: 10m
+    timeout: "{{ helm_timeout }}"
   loop:
-    - { name: monitoring, chart: prometheus-community/kube-prometheus-stack, values: kube-prometheus-values.yaml, version: "{{ kps_chart_version }}" }
-    - { name: loki,       chart: grafana/loki,                               values: loki-values.yaml,            version: "{{ loki_chart_version }}" }
-    - { name: alloy,      chart: grafana/alloy,                              values: alloy-values.yaml,           version: "{{ alloy_chart_version }}" }
+    - { name: monitoring, chart: prometheus-community/kube-prometheus-stack, values_file: kube-prometheus-values.yaml, version: "{{ kps_chart_version }}" }
+    - { name: loki,       chart: grafana/loki,                               values_file: loki-values.yaml,            version: "{{ loki_chart_version }}" }
+    - { name: alloy,      chart: grafana/alloy,                              values_file: alloy-values.yaml,           version: "{{ alloy_chart_version }}" }
   loop_control:
     label: "{{ item.name }}"

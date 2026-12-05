@@ -9,7 +9,7 @@ from .plans import build_plan
 from .prompts import SYSTEM_PROMPT, render_packet
 from .state import DiagnosisReport, DiagState, Evidence
 
-MODEL = os.getenv("DIAG_MODEL", "anthropic:claude-sonnet-5-5")  # any LangChain chat model id
+MODEL = os.getenv("DIAG_MODEL", "groq:openai/gpt-oss-120b")  # "<provider>:<model>", any LangChain chat model id
 
 
 def _parse(ts: str) -> datetime:
@@ -23,7 +23,7 @@ def _fmt(dt: datetime) -> str:
 def make_llm():
     """Separate function so tests can replace the model."""
     from langchain.chat_models import init_chat_model
-    return init_chat_model(MODEL, max_tokens=4000, timeout=60, max_retries=1)
+    return init_chat_model(MODEL, max_tokens=int(os.getenv("DIAG_MAX_TOKENS", "3500")), timeout=60, max_retries=1)
 
 
 def validate_alert(state: DiagState) -> DiagState:
@@ -98,7 +98,8 @@ def draft_report(state: DiagState) -> DiagState:
         ])
         return {"report": report}
     except Exception as exc:  # provider down, timeout, schema failure
-        return {"report": fallback_report(state, reason=f"model unavailable: {type(exc).__name__}")}
+        return {"report": fallback_report(state, reason=f"model unavailable: {type(exc).__name__}"
+                                                    f"{' ' + str(exc.status_code) if getattr(exc, 'status_code', None) else ''}")}
 
 
 def fallback(state: DiagState) -> DiagState:

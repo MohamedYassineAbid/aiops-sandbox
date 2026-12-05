@@ -1,3 +1,4 @@
+# The Loki gateway (nginx) does not proxy /ready; status/buildinfo is forwarded to Loki itself.
 - name: Preflight - Linux
   hosts: linux_hosts
   gather_facts: true
@@ -8,7 +9,7 @@
         fail_msg: "Roles are written for Debian/Ubuntu (apt, ufw)."
     - name: Loki reachable from the host
       ansible.builtin.uri:
-        url: "{{ loki_push_url | regex_replace('/loki/api/v1/push$', '/ready') }}"
+        url: "{{ loki_push_url | regex_replace('/push$', '/status/buildinfo') }}"
       changed_when: false
       check_mode: false
 
@@ -20,6 +21,6 @@
       ansible.windows.win_ping:
     - name: Loki reachable from the host
       ansible.windows.win_uri:
-        url: "{{ loki_push_url | regex_replace('/loki/api/v1/push$', '/ready') }}"
+        url: "{{ loki_push_url | regex_replace('/push$', '/status/buildinfo') }}"
       changed_when: false
       check_mode: false

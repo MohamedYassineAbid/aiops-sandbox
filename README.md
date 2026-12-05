@@ -126,7 +126,7 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 | **incident-service** (FastAPI + SQLite) | Alert intake, deployment events, correlation context | Deterministic and testable; SQLite keeps the lab to one file | PostgreSQL backend; Keep, Grafana OnCall, PagerDuty event orchestration |
 | **GitHub webhooks** | Deployment events, signature-verified and idempotent | Where the change actually happens | Argo CD / Flux notifications, GitLab, Jenkins events |
 | **LangGraph** | The diagnosis workflow as an explicit state graph | Each step (validate → gather → impact → sufficiency → draft/fallback → verify) is a node you can test | Plain Python functions, the Claude tool-use loop / Agent SDK, LlamaIndex workflows, CrewAI |
-| **LLM** (default `anthropic:claude-sonnet-5-5` through LangChain `init_chat_model`) | Writing the narrative report from evidence | Strong structured output; swappable by one env var (`DIAG_MODEL`) | Other hosted models; local models via Ollama/vLLM (private data, weaker reports) |
+| **LLM** (default `groq:openai/gpt-oss-120b` on Groq, through LangChain `init_chat_model`) | Writing the narrative report from evidence | Fast and cheap, supports tool use for structured output; swappable by one env var (`DIAG_MODEL`) | Other hosted models; local models via Ollama/vLLM (private data, weaker reports) |
 | **Pydantic** | Report schema; the model must return it | Invalid output fails loudly instead of corrupting the report | JSON Schema + manual validation |
 
 ### Testing and operations

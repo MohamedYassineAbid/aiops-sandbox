@@ -13,6 +13,9 @@ spec:
     metadata:
       labels: { app: neo4j }
     spec:
+      # Service "neo4j" makes Kubernetes inject NEO4J_PORT_7687_TCP_PORT etc.; the image turns every
+      # NEO4J_* variable into a setting and Neo4j 5 refuses to start on the unknown ones.
+      enableServiceLinks: false
       containers:
         - name: neo4j
           image: neo4j:5-community   # pin an exact 5.x tag in docs/versions.md

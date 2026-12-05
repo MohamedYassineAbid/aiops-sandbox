@@ -6,4 +6,4 @@ vault_ordersync_password: "change-me"       # = LAB_ORDERSYNC_PASSWORD (svc-orde
 vault_db_password: "change-me"              # = LAB_DB_PASSWORD (PostgreSQL role 'inventory')
 vault_neo4j_password: "change-me-8+chars"
 vault_github_webhook_secret: ""             # empty = generate one; it is printed once to paste into GitHub
-vault_llm_api_key: ""                       # empty = no LLM, reports are 'degraded'
+vault_llm_api_key: ""                       # Groq key (gsk_...); empty = no LLM, reports are 'degraded'
