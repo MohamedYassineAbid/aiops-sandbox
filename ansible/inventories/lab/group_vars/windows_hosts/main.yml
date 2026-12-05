@@ -4,7 +4,7 @@ ansible_connection: winrm
 ansible_port: 5986
 ansible_winrm_scheme: https
 ansible_winrm_transport: ntlm                  # lab; prefer kerberos/certificate auth in a domain
-ansible_winrm_server_cert_validation: ignore   # lab self-signed cert ONLY (docs/limitations.md)
+ansible_winrm_server_cert_validation: ignore   # lab self-signed cert ONLY
 windows_exporter_version: "0.30.0"
 # Paste the SHA256 of the MSI from the release page:
 windows_exporter_sha256: "21290ed6eeef383483ba8c20bb1ebb61a843d80120ea9dfae67b28a614fe7f24"   # v0.30.0 amd64.msi, from the release sha256sums.txt

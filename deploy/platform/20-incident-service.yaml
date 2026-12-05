@@ -16,7 +16,7 @@ metadata:
   namespace: aiops-platform
   labels: { app: incident-service }
 spec:
-  replicas: 1            # SQLite: single writer. See docs/limitations.md
+  replicas: 1            # SQLite: single writer, so only one replica
   strategy: { type: Recreate }
   selector:
     matchLabels: { app: incident-service }

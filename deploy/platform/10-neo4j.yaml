@@ -18,7 +18,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: neo4j
-          image: neo4j:5-community   # pin an exact 5.x tag in docs/versions.md
+          image: neo4j:5-community   # pin an exact 5.x tag for production
           ports:
             - { name: http, containerPort: 7474 }
             - { name: bolt, containerPort: 7687 }

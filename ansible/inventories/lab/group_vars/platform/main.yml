@@ -19,7 +19,7 @@ llm_api_key_env: GROQ_API_KEY
 
 # ---- Repo + versions ---------------------------------------------------------------------
 repo_root: "{{ playbook_dir | dirname | dirname }}"
-# Empty = latest chart. Pin what you tested (docs/versions.md); same values as scripts/versions.env.
+# Empty = latest chart. Pin what you tested; same values as scripts/versions.env.
 kps_chart_version: ""
 loki_chart_version: ""
 alloy_chart_version: ""

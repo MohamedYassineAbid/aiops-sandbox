@@ -1,5 +1,5 @@
 # kube-prometheus-stack values for the lab. Pin the chart version in scripts/versions.env.
-# Host IPs below must match docs/targets.md and ansible/inventories/lab/hosts.ini.
+# Host IPs below must match ansible/inventories/lab/hosts.ini.
 
 # Control-plane components bind to localhost on kind and show as DOWN: disable them.
 kubeEtcd: { enabled: false }

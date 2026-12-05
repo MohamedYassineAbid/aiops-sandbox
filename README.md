@@ -11,6 +11,8 @@ from outside, timed and scored.
  Loki, Alloy rules      + deploys     + LLM        only      runbooks
 ```
 
+![AIOps Sandbox architecture: what runs where](images/architecture.png)
+
 ---
 
 ## 1. Goal
@@ -41,6 +43,8 @@ database and orchestrator level, exactly as in production, and the monitoring ha
 ---
 
 ## 2. Architecture
+
+The diagram at the top shows this layout in detail. The short text version:
 
 ```text
 Workstation (192.168.56.1)
@@ -76,6 +80,20 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
    queries, and sends the packet to the LLM. Citations are verified and unsafe advice is removed.
    If the LLM is down, a template report with the same evidence is returned instead.
 7. The chaos runner records TTD, checks that "postgres" appears in a top-3 hypothesis, reverts, and records TTR.
+
+![One measured incident end to end: make chaos F=pg-down](images/sequence.png)
+
+### Inside the diagnosis
+
+The assistant is a LangGraph state machine. It only drafts a report with the LLM when it has enough
+evidence, and every report goes through citation checks and the read-only advice filter.
+
+![The LangGraph state machine of the diagnosis assistant](images/assistant.png)
+
+Impact comes from the dependency graph. For a failing database, `graph/impact.cypher` walks the
+`CALLS` edges backwards to find the services and business flows that depend on it:
+
+![Impact query result for origin inventory-db](images/impact.png)
 
 ---
 
@@ -158,6 +176,7 @@ win-integration-01 (192.168.56.30)       OrderSync scheduled job · windows_expo
 
 | Path | What it is |
 |---|---|
+| `images/` | Diagrams used in this README |
 | `app/` | `checkout` and `inventory` FastAPI services (JSON logs, `/metrics`, `dependency_requests_total`) |
 | `deploy/kind/` | kind cluster config (Loki published on the private lab interface only) |
 | `deploy/kubernetes/` | App manifests + kustomization |
@@ -232,6 +251,8 @@ make ansible-site               # run again: changed=0 proves it is idempotent
 graph discovery). Each one can also run alone: `make ansible-db`, `make ansible`,
 `make ansible-ordersync`, `make ansible-platform`. Details: [`ansible/README.md`](ansible/README.md).
 
+![make ansible-site: what runs, in which order, on which machine](images/ansible.png)
+
 ### 6.4 Path B: without Ansible
 
 1. **Linux host by hand:** install node_exporter and Alloy on `linux-inventory-01` and open their ports
@@ -275,6 +296,11 @@ platform playbook) restarts only the Deployments whose image changed. To start o
 
 ## 7. The fault catalog
 
+Every fault runs through the same measured test:
+
+![chaos/run.py: one measured test](images/chaos.png)
+
+
 | Family | Faults | Expected alert |
 |---|---|---|
 | Database | `pg-down`, `pg-connections-exhausted`, `pg-table-lock` | PostgresServiceDown, InventoryDbUnavailable, CheckoutHighErrorRate |
@@ -297,6 +323,7 @@ Each part has its own README:
 | [`vagrant/README.md`](vagrant/README.md) | The two lab VMs, `lab.env`, snapshots |
 | [`chaos/README.md`](chaos/README.md) | The fault catalog, the runner and how to add a fault |
 | [`graph/README.md`](graph/README.md) | Graph discovery, the catalog and the impact query |
+| [`deploy/monitoring/runbook.md`](deploy/monitoring/runbook.md) | What to check for each alert (linked from the alerts' `runbook_url`) |
 
 ## 9. Limitations and roadmap
 

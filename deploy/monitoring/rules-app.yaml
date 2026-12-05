@@ -36,7 +36,7 @@ spec:
           annotations:
             summary: "Checkout 5xx ratio {{ $value | humanizePercentage }} (> 5%)"
             description: "Customers cannot place orders reliably."
-            runbook_url: "docs/runbook.md#checkouthigherrorrate"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#checkouthigherrorrate"
 
         - alert: CheckoutHighLatency
           expr: service:http_latency:p95_5m{service="checkout"} > 1
@@ -44,7 +44,7 @@ spec:
           labels: { severity: ticket, service: checkout, team: commerce, business_flow: order-placement }
           annotations:
             summary: "Checkout p95 latency {{ $value | humanizeDuration }}"
-            runbook_url: "docs/runbook.md#checkouthighlatency"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#checkouthighlatency"
 
         - alert: CheckoutNoTraffic
           expr: absent(service:http_requests:rate5m{service="checkout"}) or service:http_requests:rate5m{service="checkout"} == 0
@@ -60,4 +60,4 @@ spec:
           annotations:
             summary: "Inventory cannot reach inventory-db"
             evidence_metric: 'min by (pod) (inventory_db_up{namespace="aiops-demo"})'
-            runbook_url: "docs/runbook.md#inventorydbunavailable"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#inventorydbunavailable"

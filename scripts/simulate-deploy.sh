@@ -10,4 +10,4 @@ NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 curl -sf -X POST http://localhost:8081/events/deployments -H 'Content-Type: application/json' \
   -d "{\"repository\":\"$REPO\",\"service\":\"$SERVICE\",\"environment\":\"lab\",\"commit_sha\":\"$SHA\",\"status\":\"$STATUS\",\"occurred_at\":\"$NOW\"}"
 echo
-echo "deploy $SERVICE ${SHA:0:7} $STATUS at $NOW" | tee -a docs/demo-results.md
+echo "deploy $SERVICE ${SHA:0:7} $STATUS at $NOW"

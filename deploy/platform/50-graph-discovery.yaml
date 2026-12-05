@@ -28,7 +28,7 @@ spec:
             runAsUser: 10001
           containers:
             - name: discover
-              image: python:3.12-slim       # stdlib only; pin a digest in docs/versions.md
+              image: python:3.12-slim       # stdlib only; pin a digest for production
               command: ["python3", "/app/discover.py"]
               env:
                 - { name: PROM_URL, value: "http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090" }

@@ -16,7 +16,7 @@ spec:
           annotations:
             summary: "No metrics from {{ $labels.host }} ({{ $labels.os }}) for 3m"
             description: "Host state is UNKNOWN. Check power, network route, exporter service and firewall."
-            runbook_url: "docs/runbook.md#hosttelemetrymissing"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#hosttelemetrymissing"
 
         - alert: HostTargetAbsent
           expr: |
@@ -43,7 +43,7 @@ spec:
           annotations:
             summary: "PostgreSQL unit {{ $labels.name }} not active on {{ $labels.host }}"
             evidence_log: '{service="inventory-db"}'
-            runbook_url: "docs/runbook.md#postgresservicedown"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#postgresservicedown"
 
         - alert: HostFilesystemLow
           expr: |
@@ -53,7 +53,7 @@ spec:
           labels: { severity: ticket, team: platform }
           annotations:
             summary: "{{ $labels.host }} {{ $labels.mountpoint }} has < 10% free"
-            runbook_url: "docs/runbook.md#hostfilesystemlow"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#hostfilesystemlow"
 
         - alert: HostMemoryLow
           expr: |
@@ -84,7 +84,7 @@ spec:
             summary: "No successful OrderSync for {{ $value | humanizeDuration }}"
             evidence_metric: 'order_sync_last_run_success{host="win-integration-01"}'
             evidence_log: '{host="win-integration-01", event_source="OrderSync"}'
-            runbook_url: "docs/runbook.md#ordersyncstale"
+            runbook_url: "https://github.com/MohamedYassineAbid/aiops-sandbox/blob/main/deploy/monitoring/runbook.md#ordersyncstale"
 
         - alert: OrderSyncNeverReported
           expr: absent(order_sync_last_run_timestamp_seconds{host="win-integration-01"})
